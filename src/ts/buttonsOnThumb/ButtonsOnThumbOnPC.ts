@@ -163,17 +163,24 @@ abstract class ButtonsOnThumbOnPC extends ButtonsOnThumbConfig {
     }
   }
 
+  /** 把按钮显示到缩略图上。rect 是缩略图相对于视口的位置 */
   private showBtn(btn: HTMLButtonElement, rect: DOMRect, order: number) {
-    btn.style.left =
-      window.scrollX +
+    // 按钮的定位基准不一定是文档左上角：有些扩展（如 Screen Shader）会给 body 设置 position: relative，
+    // 而日志区域插入在 body 之前，会让 body 下移，直接使用文档坐标会导致按钮偏下。
+    // 所以先把按钮放到定位基准的原点，量出原点在视口里的位置，再换算出目标坐标
+    btn.style.left = '0px'
+    btn.style.top = '0px'
+    btn.style.display = 'flex'
+    const origin = btn.getBoundingClientRect()
+
+    const left =
       rect.left +
-      (settings.magnifierPosition === 'left' ? 0 : rect.width - this.btnSize) +
-      'px'
+      (settings.magnifierPosition === 'left' ? 0 : rect.width - this.btnSize)
+    btn.style.left = left - origin.left + 'px'
 
     const size = this.btnSize + this.margin
-    const top = window.scrollY + rect.top + size * order
-    btn.style.top = top + 'px'
-    btn.style.display = 'flex'
+    const top = rect.top + size * order
+    btn.style.top = top - origin.top + 'px'
   }
 
   private hiddenAllBtn() {
