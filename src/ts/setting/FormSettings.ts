@@ -273,6 +273,7 @@ class FormSettings {
       'epubCustomLang',
       'epubVerticalLangList',
       'bookmarkPanelCommonTagsMax',
+      'bmkAfterDLImageLimit',
     ],
     textarea: [
       'notNeedTagWhole',

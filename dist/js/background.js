@@ -1442,6 +1442,160 @@ async function sendWarningToAllTabs() {
 
 /***/ }),
 
+/***/ "./src/ts/serviceWorker/KeepFilename.ts":
+/*!**********************************************!*\
+  !*** ./src/ts/serviceWorker/KeepFilename.ts ***!
+  \**********************************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   keepFilename: () => (/* binding */ keepFilename)
+/* harmony export */ });
+/* harmony import */ var webextension_polyfill__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! webextension-polyfill */ "./node_modules/webextension-polyfill/dist/browser-polyfill.js");
+/* harmony import */ var webextension_polyfill__WEBPACK_IMPORTED_MODULE_0___default = /*#__PURE__*/__webpack_require__.n(webextension_polyfill__WEBPACK_IMPORTED_MODULE_0__);
+
+/**
+ * 防止下载器设置的文件名被其他扩展程序覆盖。
+ *
+ * 只要有任意扩展程序（例如 IDM Integration Module）监听了 chrome.downloads.onDeterminingFilename 事件，
+ * Chrome 就会丢弃 downloads.download() 里设置的 filename，即使那个扩展程序只是调用了无参数的 suggest()。
+ * 所以下载器也需要在这个事件里通过 suggest() 明确提交自己的文件名。
+ *
+ * 但是只要监听了这个事件，就会导致其他扩展程序在 downloads.download() 里设置的文件名丢失（Chrome 没有提供“不修改”的方式），
+ * 所以本模块只在下载器有等待确定文件名的下载时才监听该事件，空闲后就会移除监听器，避免影响其他扩展程序。
+ *
+ * 局限：如果多个扩展程序都建议了文件名，Chrome 采用最后安装（或更新）的扩展程序的建议。
+ * 所以当冲突的扩展程序比下载器更晚安装或更新时，仍然可能无法保留文件名。此时前台会检测到异常的文件名并提示用户。
+ *
+ * 详细的研究记录见 notes/onDeterminingFilename.md
+ */
+class KeepFilename {
+    constructor() {
+        if (!this.event) {
+            return;
+        }
+        // 必须在 service worker 启动时同步注册监听器：
+        // 如果 service worker 在监听期间被回收，Chrome 仍会保留这个监听器的注册信息，并在之后的下载里唤醒 service worker、等待它给出建议。
+        // 如果此时没有监听器，Chrome 会等待 15 秒超时后才开始下载（并且影响所有扩展程序和网页发起的下载）。
+        // 所以启动时先注册监听器，以便处理这种情况，然后在空闲时移除它。
+        this.event.addListener(this.listener);
+        this.scheduleRemove();
+    }
+    /** 浏览器的 onDeterminingFilename 事件。不支持时为 undefined */
+    event = globalThis.chrome?.downloads?.onDeterminingFilename;
+    /** 等待确定文件名的下载，以下载 URL 为键。同一个 URL 可能被下载多次（例如内容相同的 dataURL），所以值是队列 */
+    pending = new Map();
+    /** 等待确定文件名的下载的总数 */
+    get pendingCount() {
+        let count = 0;
+        for (const list of this.pending.values()) {
+            count += list.length;
+        }
+        return count;
+    }
+    /** 移除监听器的定时器 */
+    removeTimer;
+    /** 空闲多久之后移除监听器（毫秒） */
+    idleTime = 3000;
+    /** 超过这个时间仍未使用的数据会被视为过期并删除（毫秒） */
+    expireTime = 5 * 60 * 1000;
+    /** 在调用 downloads.download() 之前调用，登记这个下载应该使用的文件名 */
+    add(url, filename, conflictAction) {
+        if (!this.event || !url || !filename) {
+            return;
+        }
+        this.clearExpired();
+        const list = this.pending.get(url) || [];
+        list.push({ filename, conflictAction, time: Date.now() });
+        this.pending.set(url, list);
+        if (this.removeTimer !== undefined) {
+            clearTimeout(this.removeTimer);
+            this.removeTimer = undefined;
+        }
+        if (!this.event.hasListener(this.listener)) {
+            this.event.addListener(this.listener);
+        }
+    }
+    /** 如果 downloads.download() 失败了（没有建立下载项），则撤销登记的文件名 */
+    cancel(url) {
+        this.take(url);
+        this.scheduleRemove();
+    }
+    /** 取出并删除某个 URL 对应的最早的一条数据 */
+    take(url) {
+        if (!url) {
+            return undefined;
+        }
+        const list = this.pending.get(url);
+        if (!list) {
+            return undefined;
+        }
+        const item = list.shift();
+        if (list.length === 0) {
+            this.pending.delete(url);
+        }
+        return item;
+    }
+    /** 删除过期的数据（例如由于未知原因没有触发 onDeterminingFilename 事件的下载） */
+    clearExpired() {
+        const now = Date.now();
+        for (const [url, list] of this.pending) {
+            const valid = list.filter((item) => now - item.time < this.expireTime);
+            if (valid.length > 0) {
+                this.pending.set(url, valid);
+            }
+            else {
+                this.pending.delete(url);
+            }
+        }
+    }
+    /** 当没有等待确定文件名的下载时，延迟移除监听器 */
+    scheduleRemove() {
+        if (!this.event) {
+            return;
+        }
+        if (this.removeTimer !== undefined) {
+            clearTimeout(this.removeTimer);
+        }
+        this.removeTimer = setTimeout(() => {
+            this.removeTimer = undefined;
+            this.clearExpired();
+            if (this.pendingCount === 0) {
+                this.event.removeListener(this.listener);
+            }
+        }, this.idleTime);
+    }
+    /** onDeterminingFilename 的监听器。必须同步调用 suggest，否则浏览器会等待 */
+    listener = (item, suggest) => {
+        let data;
+        if (item.byExtensionId === (webextension_polyfill__WEBPACK_IMPORTED_MODULE_0___default().runtime).id) {
+            data = this.take(item.url) || this.take(item.finalUrl);
+            // 如果 URL 匹配不上（理论上不会发生），并且只有一个等待中的下载，那么它就是这个下载
+            if (!data && this.pendingCount === 1) {
+                const url = this.pending.keys().next().value;
+                data = this.take(url);
+            }
+        }
+        if (data) {
+            suggest({ filename: data.filename, conflictAction: data.conflictAction });
+        }
+        else {
+            // 不是下载器的下载，不修改文件名
+            suggest();
+        }
+        if (this.pendingCount === 0) {
+            this.scheduleRemove();
+        }
+    };
+}
+const keepFilename = new KeepFilename();
+
+
+
+/***/ }),
+
 /***/ "./src/ts/serviceWorker/ManageFollowing.ts":
 /*!*************************************************!*\
   !*** ./src/ts/serviceWorker/ManageFollowing.ts ***!
@@ -1919,6 +2073,8 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var webextension_polyfill__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! webextension-polyfill */ "./node_modules/webextension-polyfill/dist/browser-polyfill.js");
 /* harmony import */ var webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default = /*#__PURE__*/__webpack_require__.n(webextension_polyfill__WEBPACK_IMPORTED_MODULE_2__);
 /* harmony import */ var _Config__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../Config */ "./src/ts/Config.ts");
+/* harmony import */ var _KeepFilename__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./KeepFilename */ "./src/ts/serviceWorker/KeepFilename.ts");
+
 
 
 
@@ -2029,12 +2185,21 @@ webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default().runtime.onMessage.a
             try {
                 const url = await getFileURL(msg);
                 data.blobURLBack = url.startsWith('blob:') ? url : '';
-                const id = await webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default().downloads.download({
-                    url,
-                    filename: msg.fileName,
-                    conflictAction,
-                    saveAs: false,
-                });
+                // 登记文件名，以免被其他扩展程序覆盖
+                _KeepFilename__WEBPACK_IMPORTED_MODULE_4__.keepFilename.add(url, msg.fileName, conflictAction);
+                let id;
+                try {
+                    id = await webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default().downloads.download({
+                        url,
+                        filename: msg.fileName,
+                        conflictAction,
+                        saveAs: false,
+                    });
+                }
+                catch (error) {
+                    _KeepFilename__WEBPACK_IMPORTED_MODULE_4__.keepFilename.cancel(url);
+                    throw error;
+                }
                 // 建立下载项不代表保存完成，继续等待 onChanged 返回结果。
                 dlData[id] = data;
                 await saveDLData();
@@ -2067,12 +2232,21 @@ webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default().runtime.onMessage.a
         msg.msg === 'save_novel_embedded_image' ||
         msg.msg === 'save_novel_series_file') {
         const _url = await getFileURL(msg);
-        const id = await webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default().downloads.download({
-            url: _url,
-            filename: msg.fileName,
-            conflictAction,
-            saveAs: false,
-        });
+        // 登记文件名，以免被其他扩展程序覆盖
+        _KeepFilename__WEBPACK_IMPORTED_MODULE_4__.keepFilename.add(_url, msg.fileName, conflictAction);
+        let id;
+        try {
+            id = await webextension_polyfill__WEBPACK_IMPORTED_MODULE_2___default().downloads.download({
+                url: _url,
+                filename: msg.fileName,
+                conflictAction,
+                saveAs: false,
+            });
+        }
+        catch (error) {
+            _KeepFilename__WEBPACK_IMPORTED_MODULE_4__.keepFilename.cancel(_url);
+            throw error;
+        }
         dlData[id] = {
             blobURLFront: msg.blobURL,
             blobURLBack: _url.startsWith('blob:') ? _url : '',

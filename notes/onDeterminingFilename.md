@@ -220,6 +220,7 @@ https://bugs.chromium.org/p/chromium/issues/detail?id=579563
 https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads
 
 虽然这样就不能方便的制作“管理其他扩展程序的下载内容的扩展程序”，但我必须说这是一件好事。
+
 ---------
 
 ## 2026-11-23 更新：在不长期影响其他扩展的前提下保留文件名

@@ -186,6 +186,17 @@ class BookmarkAfterDL {
     const family = data ? (data.type === 3 ? 'novels' : 'illusts') : type
     const key = `${family || 'unknown'}:${id}`
     if (this.task.ids.has(key)) return
+
+    // 图片太多的多图作品不收藏，也不计入进度总数
+    const limit = settings.bmkAfterDLImageLimit
+    if (data && data.pageCount > 1 && data.pageCount > limit) {
+      log.warning(
+        lang.transl('_有些作品的图片数量过多所以没有收藏', limit.toString()),
+        'bmkAfterDLImageLimit'
+      )
+      return
+    }
+
     this.task.ids.add(key)
 
     if (data) {

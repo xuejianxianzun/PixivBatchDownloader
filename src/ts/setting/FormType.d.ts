@@ -89,6 +89,7 @@ export interface FormType extends HTMLFormElement {
   dateFormat: HTMLInputElement
   userSetLang: RadioNodeList
   bmkAfterDL: HTMLInputElement
+  bmkAfterDLImageLimit: HTMLInputElement
   withTag: RadioNodeList
   restrict: RadioNodeList
   showBookmarkPanel: HTMLInputElement

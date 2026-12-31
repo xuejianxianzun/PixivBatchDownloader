@@ -359,6 +359,8 @@ interface XzSetting {
   dateFormat: string
   userSetLang: 'zh-cn' | 'zh-tw' | 'ja' | 'en' | 'ko' | 'ru' | 'auto'
   bmkAfterDL: boolean
+  /** 下载之后自动收藏时，图片数量超过这个值的多图作品不收藏 */
+  bmkAfterDLImageLimit: number
 
   // 选项在表单中的值
   // origin 添加作品的原始标签，transl 添加翻译后的标签，none 不添加标签
@@ -1000,6 +1002,7 @@ class Settings {
     dateFormat: 'YYYY-MM-DD',
     userSetLang: 'auto',
     bmkAfterDL: false,
+    bmkAfterDLImageLimit: 999,
     withTag: 'origin',
     restrict: 'no',
     withTagBoolean: true,
@@ -1878,7 +1881,8 @@ url: {url}`,
       key === 'onlyCrawlFirstFewImagesCount' ||
       key === 'onlyCrawlLastFewImagesCount' ||
       key === 'doNotCrawlFirstImagesCount' ||
-      key === 'doNotCrawlLastImagesCount'
+      key === 'doNotCrawlLastImagesCount' ||
+      key === 'bmkAfterDLImageLimit'
     ) {
       if ((value as number) < 1 || isNaN(value as number)) {
         value = 1
