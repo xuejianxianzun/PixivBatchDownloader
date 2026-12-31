@@ -37,9 +37,8 @@
       "run_at": "document_start"
     },
     {
-      "css": ["style/viewer.min.css", "style/style.css"],
+      "css": ["style/style.css"],
       "js": [
-        "lib/viewer.min.js",
         "lib/gif.js",
         "lib/jszip-utils.min.js",
         "lib/jszip.min.js",

@@ -7,7 +7,7 @@ import { cacheWorkData } from '../store/CacheWorkData'
 import { settings } from '../setting/Settings'
 import { ButtonsOnThumbConfig, BtnConfig } from './ButtonsOnThumbConfig'
 import { lang } from '../Language'
-import { ImageViewer } from '../ImageViewer'
+import { imageViewer } from '../imageViewer/ImageViewer'
 import { copyWorkInfo } from '../CopyWorkInfo'
 import { likeWork } from '../LikeWork'
 
@@ -144,13 +144,7 @@ class ButtonsOnArtworkPage extends ButtonsOnThumbConfig {
     }
 
     if (config.name === 'zoomBtnOnThumb') {
-      new ImageViewer({
-        workId: id,
-        initialViewIndex: index,
-        imageSize: settings.magnifierSize,
-        autoStart: true,
-        showLoading: true,
-      })
+      imageViewer.open(id, index)
     } else if (config.name === 'copyBtnOnThumb') {
       copyWorkInfo.receive(idData, index)
     } else if (config.name === 'likeBtnOnThumb') {

@@ -3,7 +3,7 @@ import { Tools } from '../Tools'
 import { pageType } from '../PageType'
 import { settings } from '../setting/Settings'
 import { EVT } from '../EVT'
-import { ImageViewer } from '../ImageViewer'
+import { imageViewer } from '../imageViewer/ImageViewer'
 import { Config } from '../Config'
 import { cacheWorkData } from '../store/CacheWorkData'
 import { states } from '../store/States'
@@ -123,13 +123,7 @@ class DisplayThumbnailListOnMultiImageWorkPage {
 
         // 点击时打开图片查看器
         img.addEventListener('click', (ev) => {
-          new ImageViewer({
-            workId: id,
-            initialViewIndex: index,
-            imageSize: settings.magnifierSize,
-            autoStart: true,
-            showLoading: true,
-          })
+          imageViewer.open(id, index)
         })
 
         // 鼠标经过时把当前的 index 记录到 states 里，以便当用户预览这张图片或显示其大图时，能正确显示为这张图片

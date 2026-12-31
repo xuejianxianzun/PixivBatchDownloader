@@ -7433,6 +7433,8 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ });
 /* harmony import */ var _EVT__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./EVT */ "./src/ts/EVT.ts");
 /* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./setting/Settings */ "./src/ts/setting/Settings.ts");
+/* harmony import */ var _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./imageViewer/ImageViewer */ "./src/ts/imageViewer/ImageViewer.ts");
+
 
 
 // 录制快捷键期间，临时暂停派发已注册的快捷键命令，避免录入的按键误触发既有动作
@@ -7481,6 +7483,10 @@ class HotkeyListener {
                     target.isContentEditable) {
                     return;
                 }
+            }
+            // 图片查看器打开时，它使用的按键不再触发全局快捷键（例如 L 不会同时切换日志区域）
+            if (_imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_2__.imageViewer.ownsKey(ev)) {
+                return;
             }
             const sig = this.signature({
                 key: ev.code,
@@ -7643,667 +7649,6 @@ class ImageToGray {
     }
 }
 new ImageToGray();
-
-
-/***/ }),
-
-/***/ "./src/ts/ImageViewer.ts":
-/*!*******************************!*\
-  !*** ./src/ts/ImageViewer.ts ***!
-  \*******************************/
-/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
-
-"use strict";
-__webpack_require__.r(__webpack_exports__);
-/* harmony export */ __webpack_require__.d(__webpack_exports__, {
-/* harmony export */   ImageViewer: () => (/* binding */ ImageViewer)
-/* harmony export */ });
-/* harmony import */ var _API__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./API */ "./src/ts/API.ts");
-/* harmony import */ var _EVT__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./EVT */ "./src/ts/EVT.ts");
-/* harmony import */ var _Language__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ./Language */ "./src/ts/Language.ts");
-/* harmony import */ var _Loading__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ./Loading */ "./src/ts/Loading.ts");
-/* harmony import */ var _Toast__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ./Toast */ "./src/ts/Toast.ts");
-/* harmony import */ var _Tools__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ./Tools */ "./src/ts/Tools.ts");
-/* harmony import */ var _Bookmark__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./Bookmark */ "./src/ts/Bookmark.ts");
-/* harmony import */ var _BookmarkPanel__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./BookmarkPanel */ "./src/ts/BookmarkPanel.ts");
-/* harmony import */ var _LikeWork__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ./LikeWork */ "./src/ts/LikeWork.ts");
-/* harmony import */ var _store_CacheWorkData__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ./store/CacheWorkData */ "./src/ts/store/CacheWorkData.ts");
-/* harmony import */ var _Colors__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ./Colors */ "./src/ts/Colors.ts");
-/* harmony import */ var _download_DownloadOnClickBookmark__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ./download/DownloadOnClickBookmark */ "./src/ts/download/DownloadOnClickBookmark.ts");
-/* harmony import */ var _PageType__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./PageType */ "./src/ts/PageType.ts");
-/* harmony import */ var _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./CopyWorkInfo */ "./src/ts/CopyWorkInfo.ts");
-/* harmony import */ var _ShowOneTimeMsg__WEBPACK_IMPORTED_MODULE_14__ = __webpack_require__(/*! ./ShowOneTimeMsg */ "./src/ts/ShowOneTimeMsg.ts");
-/* harmony import */ var _utils_DateFormat__WEBPACK_IMPORTED_MODULE_15__ = __webpack_require__(/*! ./utils/DateFormat */ "./src/ts/utils/DateFormat.ts");
-/* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_16__ = __webpack_require__(/*! ./setting/Settings */ "./src/ts/setting/Settings.ts");
-/* harmony import */ var _store_States__WEBPACK_IMPORTED_MODULE_17__ = __webpack_require__(/*! ./store/States */ "./src/ts/store/States.ts");
-/* harmony import */ var _MsgBox__WEBPACK_IMPORTED_MODULE_18__ = __webpack_require__(/*! ./MsgBox */ "./src/ts/MsgBox.ts");
-// https://github.com/fengyuanchen/viewerjs
-/// <reference path = "./ImageViewer.d.ts" />
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// 对 Viewer 进行修改以供下载器使用
-// 原版是接收页面上已存在的缩略图列表，但在下载器里它需要从作品 id 获取数据，生成缩略图列表。并且需要进行一些改造
-class ImageViewer {
-    constructor(cfg) {
-        this.cfg = Object.assign(this.cfg, cfg);
-        ImageViewer.current = this;
-        this.init();
-    }
-    myViewer; // 查看器
-    viewerWarpper; // 图片列表的容器
-    viewerUl = document.createElement('ul'); // 图片列表的 ul 元素
-    show = false; // 当前查看器实例是否处于显示状态
-    isOriginalSize = false; // 是否原尺寸显示图片
-    /** 当前活动的图片查看器实例。因为 ImageViewer 每次都是 new 的，
-     * 用这个静态属性记录最新的实例，以便命令监听器能找到真正显示的那个 */
-    static current;
-    /** 命令监听器是否已经被注册过。ImageViewer 会被多次 new，
-     * 用静态标记避免重复注册 commandCopyWorkInfo 的监听器 */
-    static cmdListenerAdded = false;
-    // 图片查看器初始化时会获取作品数据
-    workData;
-    // 图片查看器的一些状态
-    pageCount = 1;
-    firstImageURL = ''; // 第一张图片的 url
-    index = 0; // 当前查看的图片索引
-    // 默认配置
-    cfg = {
-        workId: _Tools__WEBPACK_IMPORTED_MODULE_5__.Tools.getIllustId(),
-        imageSize: 'original',
-        autoStart: false,
-        showLoading: false,
-    };
-    addBtnClass = 'viewer-add-btn';
-    async init() {
-        // 删除旧的图片查看器元素
-        const oldViewerContainer = document.querySelector('.viewer-container');
-        oldViewerContainer && oldViewerContainer.remove();
-        // 旧的查看器被移除，它已不再显示，复位显示标记
-        // （旧的实例不会触发 hide 事件，所以在这里主动复位，避免状态残留）
-        _store_States__WEBPACK_IMPORTED_MODULE_17__.states.imageViewerIsShow = false;
-        _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('hideImageViewerDetailInfo');
-        const wrap = await this.createImageList();
-        if (wrap) {
-            this.bindShortcuts();
-            this.configureViewer();
-        }
-        return wrap;
-    }
-    // 事件会重复绑定，设计如此，这是因为每次绑定时的 this 是不同的，必须重新绑定。而且不会冲突
-    bindShortcuts() {
-        document.addEventListener('keydown', (ev) => {
-            // 收藏操作面板显示时，不响应本模块的快捷键，避免再次弹出面板
-            if (!this.show || _BookmarkPanel__WEBPACK_IMPORTED_MODULE_7__.bookmarkPanel.isOpen) {
-                return;
-            }
-            if (ev.ctrlKey || ev.shiftKey || ev.metaKey) {
-                return;
-            }
-            // 不需要 Alt 的快捷键
-            if (!ev.altKey) {
-                // 按 F 进入/退出 1:1 查看模式
-                if (ev.code === 'KeyF') {
-                    this.isOriginalSize = !this.isOriginalSize;
-                    this.setOriginalSize();
-                }
-                else if (ev.code === 'KeyC') {
-                    // 按 C 下载当前查看的图片
-                    ev.stopPropagation();
-                    this.download(this.index);
-                }
-                else if (ev.code === 'KeyD') {
-                    // 按 D 下载这个作品
-                    this.download();
-                }
-                else if (ev.code === 'KeyL') {
-                    // 按 L 复制当前作品的链接
-                    // 需要阻止冒泡，因为 L 也是查看日志的快捷键
-                    ev.stopPropagation();
-                    this.copyWorkLink();
-                }
-            }
-        });
-        window.addEventListener('keydown', (ev) => {
-            // 收藏操作面板显示时，不响应本模块的快捷键，避免再次弹出面板、或者按 Esc 时连带关闭图片查看器
-            if (!this.show || _BookmarkPanel__WEBPACK_IMPORTED_MODULE_7__.bookmarkPanel.isOpen) {
-                return;
-            }
-            if (ev.ctrlKey || ev.shiftKey || ev.metaKey) {
-                return;
-            }
-            // 监听左右方向键，防止在看图时左右方向键导致 Pixiv 切换作品
-            if (ev.code === 'ArrowLeft' || ev.code === 'ArrowRight') {
-                // 阻止事件冒泡
-                ev.stopPropagation();
-                ev.preventDefault();
-                // 控制切换到上一张或者下一张
-                // true 表示启用循环切换
-                ev.code === 'ArrowLeft'
-                    ? this.myViewer.prev(true)
-                    : this.myViewer.next(true);
-                return;
-            }
-            // 按 Esc 退出图片查看器
-            if (ev.code === 'Escape') {
-                ev.stopPropagation();
-                ev.preventDefault();
-                // 打开图片查看器之后，myViewer 对象的实际值并不完全符合类型定义里
-                // 所以需要使用类型上没有的元素来关闭图片查看器
-                const closeButton = this.myViewer.button;
-                if (closeButton) {
-                    closeButton.click();
-                    return;
-                }
-                // 如果没有找到关闭按钮，就给 viewer 元素添加 .viewer-hide 使其 display: none 来隐藏图片查看器
-                const wrap = this.myViewer.viewer;
-                if (wrap) {
-                    wrap.classList.add('viewer-hide');
-                }
-                return;
-            }
-            // 按 B 收藏当前作品
-            if (!ev.altKey && ev.code === 'KeyB') {
-                ev.stopPropagation();
-                this.addBookmark();
-                return;
-            }
-        }, {
-            capture: true,
-            passive: false,
-        });
-        // 一级快捷键 复制当前作品的信息
-        // ImageViewer 会被多次 new，这里用静态标记保证命令监听器只注册一次，避免重复创建
-        if (!ImageViewer.cmdListenerAdded) {
-            ImageViewer.cmdListenerAdded = true;
-            window.addEventListener(_EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.list.commandCopyWorkInfo, () => {
-                const iv = ImageViewer.current;
-                // 只有当前活动的查看器处于显示状态时才复制，避免旧的（已移除的）实例误触发
-                if (iv && iv.show) {
-                    iv.copy();
-                }
-            });
-        }
-    }
-    // 图片查看器需要一个图片列表元素，创建缩略图列表
-    async createImageList() {
-        // 获取作品数据
-        if (_store_CacheWorkData__WEBPACK_IMPORTED_MODULE_9__.cacheWorkData.has(this.cfg.workId)) {
-            this.workData = await _store_CacheWorkData__WEBPACK_IMPORTED_MODULE_9__.cacheWorkData.getWorkDataAsync(this.cfg.workId, 'artwork');
-        }
-        else {
-            this.cfg.showLoading && (_Loading__WEBPACK_IMPORTED_MODULE_3__.loading.show = true);
-            try {
-                const unlisted = _PageType__WEBPACK_IMPORTED_MODULE_12__.pageType.type === _PageType__WEBPACK_IMPORTED_MODULE_12__.pageType.list.Unlisted;
-                const data = await _API__WEBPACK_IMPORTED_MODULE_0__.API.getArtworkData(this.cfg.workId, unlisted);
-                this.workData = data;
-                _store_CacheWorkData__WEBPACK_IMPORTED_MODULE_9__.cacheWorkData.set(data);
-            }
-            catch (error) {
-                _Toast__WEBPACK_IMPORTED_MODULE_4__.toast.error(_Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_获取作品数据失败'));
-                // 请求失败时 this.workData 仍是 undefined，如果继续往下走，会在取
-                // this.workData.body 时抛异常。这里直接返回，让调用方跳过后续步骤
-                // （调用方已经用 if (wrap) 处理了取不到列表的情况）
-                return undefined;
-            }
-            finally {
-                // 无论请求是否成功，都需要隐藏加载提示，否则 loading 动画会一直显示
-                this.cfg.showLoading && (_Loading__WEBPACK_IMPORTED_MODULE_3__.loading.show = false);
-            }
-        }
-        const body = this.workData.body;
-        // 处理插画、漫画、动图作品，不处理其他类型的作品
-        if (body.illustType === 0 ||
-            body.illustType === 1 ||
-            body.illustType === 2) {
-            // 创建缩略图列表
-            this.pageCount = body.pageCount;
-            this.firstImageURL = body.urls[this.cfg.imageSize] || body.urls.original;
-            // 缩略图列表的结构： div > ul > li > img + a
-            this.viewerWarpper = document.createElement('div');
-            this.viewerUl = document.createElement('ul');
-            this.viewerUl.classList.add('beautify_scrollbar');
-            this.viewerWarpper.appendChild(this.viewerUl);
-            this.viewerWarpper.style.display = 'none';
-            // 生成 UL 里面的缩略图列表
-            let html = [];
-            for (let index = 0; index < body.pageCount; index++) {
-                const thumb = _Tools__WEBPACK_IMPORTED_MODULE_5__.Tools.convertThumbURLTo540px(body.urls.thumb.replace('p0', 'p' + index));
-                const imgUrl = this.firstImageURL.replace('p0', 'p' + index);
-                const imageName = imgUrl.split('/').pop();
-                // img 的 alt 属性会在 viewer 的 title 里显示为图片名称
-                const str = `<li data-index="${index}">
-              <img src="${thumb}" data-src="${imgUrl}" alt="${imageName}" />
-              <a href="${window.location.href}"></a>
-            </li>`;
-                html.push(str);
-            }
-            this.viewerUl.innerHTML = html.join('');
-        }
-        return this.viewerWarpper;
-    }
-    // 配置图片查看器
-    configureViewer() {
-        const setIndex = (index) => {
-            this.index = index;
-            // 记录当前查看的图片索引到 states 里，以便当用户预览这张图片或显示其大图时，能正确显示最后查看的这张图片
-            _store_States__WEBPACK_IMPORTED_MODULE_17__.states.indexRecord[this.cfg.workId] = index;
-        };
-        // 图片查看器显示之后
-        this.viewerUl.addEventListener('shown', () => {
-            this.show = true;
-            _store_States__WEBPACK_IMPORTED_MODULE_17__.states.imageViewerIsShow = true;
-            // 添加自定义的按钮
-            this.addOneToOneBtn();
-            this.addDetailInfoBtn();
-            this.addCopyWorkLinkBtn();
-            this.addCopyBtn();
-            this.addLikeBtn();
-            this.addBookmarkBtn();
-            this.addDownloadCurrentImageBtn();
-            this.addDownloadBtn();
-            // 如果图片数量只有 1 个，则不显示缩略图一栏
-            const navbar = document.querySelector('.viewer-navbar');
-            if (navbar) {
-                // 设置不透明度为 0，这样它依然会占据空间，不会导致工具栏下移
-                navbar.style.opacity = this.pageCount > 1 ? '1' : '0';
-            }
-        });
-        // 退出图片查看器时（可能尚未完全退出）
-        this.viewerUl.addEventListener('hide', () => {
-            this.show = false;
-            _store_States__WEBPACK_IMPORTED_MODULE_17__.states.imageViewerIsShow = false;
-            // 查看器关闭后，由它打开的详情面板也要一起关闭
-            _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('hideImageViewerDetailInfo');
-        });
-        // 查看每一张图片时，如果处于 1:1 模式，就把图片缩放到 100%
-        // viewed 事件是图片加载完成时触发的
-        this.viewerUl.addEventListener('viewed', () => {
-            if (this.isOriginalSize) {
-                this.setOriginalSize();
-            }
-        });
-        // 因为选项里的 size 是枚举类型，所以在这里也要定义一个枚举
-        let ToolbarButtonSize;
-        (function (ToolbarButtonSize) {
-            ToolbarButtonSize["Small"] = "small";
-            ToolbarButtonSize["Medium"] = "medium";
-            ToolbarButtonSize["Large"] = "large";
-        })(ToolbarButtonSize || (ToolbarButtonSize = {}));
-        // 配置新的看图组件
-        const date = this.workData?.body.uploadDate;
-        let dateString = '';
-        if (date) {
-            dateString = _utils_DateFormat__WEBPACK_IMPORTED_MODULE_15__.DateFormat.format(date, _setting_Settings__WEBPACK_IMPORTED_MODULE_16__.settings.dateFormat);
-        }
-        const handleToTop = this.moveToTop.bind(this);
-        const pageCount = this.pageCount;
-        const firstImageURL = this.firstImageURL;
-        const option = {
-            toolbar: {
-                zoomIn: 0,
-                zoomOut: 0,
-                oneToOne: 0,
-                reset: 0,
-                prev: 1,
-                play: {
-                    show: 0,
-                    size: ToolbarButtonSize.Large,
-                },
-                next: 1,
-                rotateLeft: 0,
-                rotateRight: 0,
-                flipHorizontal: 0,
-                flipVertical: 0,
-            },
-            url(image) {
-                return image.dataset.src;
-            },
-            view(ev) {
-                setIndex(ev.detail.index);
-            },
-            viewed(ev) {
-                handleToTop();
-                // 当图片显示完成（加载完成）后，预加载下一张图片
-                let nextIndex = ev.detail.index + 1;
-                if (nextIndex >= pageCount) {
-                    nextIndex = 0;
-                }
-                const nextImg = firstImageURL.replace('p0', 'p' + nextIndex);
-                const img = new Image();
-                img.src = nextImg;
-            },
-            // 取消一些动画，比如切换图片时，图片从小变大出现的动画
-            transition: false,
-            keyboard: true,
-            // 显示 title（图片名、宽高、日期）
-            title: (image, imageData) => {
-                // console.log(image, imageData)
-                return `${dateString} ${image.alt} (${imageData.naturalWidth} × ${imageData.naturalHeight})`;
-            },
-            // 不显示缩放比例
-            tooltip: false,
-        };
-        // 指定显示哪一张图片
-        if (this.cfg.initialViewIndex !== undefined) {
-            option.initialViewIndex = this.cfg.initialViewIndex;
-        }
-        else {
-            // 如果没有指定显示哪一张图片，则检查这个 id 在 states 里是否有记录上次查看的图片索引，如果有的话就显示上次查看的图片
-            option.initialViewIndex = _store_States__WEBPACK_IMPORTED_MODULE_17__.states.indexRecord[this.cfg.workId] || 0;
-        }
-        this.myViewer = new Viewer(this.viewerUl, option);
-        // 预加载第一张要显示的图片
-        const img = new Image();
-        img.src = firstImageURL.replace('p0', 'p' + option.initialViewIndex);
-        if (this.cfg.autoStart) {
-            // 启动图片查看器
-            _ShowOneTimeMsg__WEBPACK_IMPORTED_MODULE_14__.showOneTimeMsg.show('tipImageViewer', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_图片查看器的快捷键列表'), _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_图片查看器'));
-            this.myViewer.show();
-        }
-    }
-    // 如果图片的高度超出可视区域高度，则从图片的顶部开始显示
-    moveToTop() {
-        const img = this.myViewer.image;
-        const windowHeight = window.innerHeight;
-        if (img.height <= windowHeight) {
-            return;
-        }
-        // 如果图片高度大于视口高度，让它从顶部显示
-        // 目的是把图片的 marginTop 设为 0，但不能直接修改 marginTop，否则鼠标拖动图片时会抖动
-        const nowTop = Number.parseInt(this.myViewer.image.style.marginTop);
-        this.myViewer.move(0, 0 - nowTop);
-    }
-    /**在图片查看器的工具栏里添加按钮
-     *
-     * 元素必须具有 id 属性，用于区分
-     */
-    addBtn(btn) {
-        // 最后的查看器元素就是最新添加的查看器
-        const allContainer = document.querySelectorAll('.viewer-container');
-        const last = allContainer[allContainer.length - 1];
-        const test = last.querySelector('#' + btn.id);
-        if (test) {
-            return;
-        }
-        const toolbar = last.querySelector('.viewer-toolbar ul');
-        if (toolbar) {
-            toolbar.append(btn);
-            return btn;
-        }
-        else {
-            console.error('Add btn failed');
-        }
-    }
-    // 添加 1:1 按钮
-    addOneToOneBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_原始尺寸') + ' (F)');
-        li.classList.add(this.addBtnClass);
-        li.textContent = '1:1';
-        li.id = 'imageViewer1To1Btn';
-        this.addBtn(li);
-        li.addEventListener('click', () => {
-            this.isOriginalSize = !this.isOriginalSize;
-            this.setOriginalSize();
-        });
-    }
-    // 添加查看作品信息的按钮。点击它会在按钮上方显示作品的详细信息
-    addDetailInfoBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_查看作品信息'));
-        li.classList.add(this.addBtnClass);
-        li.id = 'imageViewerDetailInfoBtn';
-        li.innerHTML = `
-    <svg class="icon" aria-hidden="true">
-  <use xlink:href="#info"></use>
-</svg>`;
-        this.addBtn(li);
-        li.addEventListener('click', () => {
-            // 查看器显示时一定有作品数据，这里只是让类型收窄
-            if (!this.workData) {
-                return;
-            }
-            _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('toggleImageViewerDetailInfo', {
-                anchor: li,
-                workData: this.workData,
-            });
-        });
-        // 点击查看器里的其他按钮时（包括查看器自身的上一张、下一张、播放），隐藏详情面板。
-        // 工具栏是按钮的父元素，所以一个监听器就能覆盖全部按钮
-        li.parentElement?.addEventListener('click', (ev) => {
-            const target = ev.target;
-            if (target === li || li.contains(target)) {
-                return;
-            }
-            _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('hideImageViewerDetailInfo');
-        });
-    }
-    // 设置原始尺寸显示
-    setOriginalSize() {
-        if (this.isOriginalSize) {
-            // 1:1 显示图片
-            this.myViewer.zoomTo(1);
-            this.moveToTop();
-        }
-        else {
-            // 缩小图片以适应可视区域
-            const w = this.myViewer.image.naturalWidth;
-            const h = this.myViewer.image.naturalHeight;
-            const vw = this.myViewer.viewerData.width * 0.9;
-            const vh = this.myViewer.viewerData.height * 0.9;
-            const wScale = vw / w;
-            const hScale = vh / h;
-            let scale = Math.min(wScale, hScale);
-            if (scale >= 1) {
-                return;
-            }
-            this.myViewer.zoomTo(scale);
-            const nowTop = Number.parseInt(this.myViewer.image.style.marginTop);
-            this.myViewer.move(0, vh * 0.05 - nowTop);
-        }
-    }
-    // 添加下载这个作品的按钮
-    addDownloadBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_下载这个作品') + ' (D)');
-        li.classList.add(this.addBtnClass);
-        li.textContent = '↓↓↓';
-        li.id = 'imageViewerDownloadBtn';
-        this.addBtn(li);
-        li.addEventListener('click', () => {
-            this.download();
-        });
-    }
-    // 添加下载当前查看的图片的按钮
-    addDownloadCurrentImageBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_下载这张图片') + ' (C)');
-        li.classList.add(this.addBtnClass);
-        li.textContent = '↓';
-        li.id = 'imageViewerDownloadCurrentImageBtn';
-        this.addBtn(li);
-        li.addEventListener('click', () => {
-            this.download(this.index);
-        });
-    }
-    /**下载当前查看的作品。如果传入参数 p，则只下载指定的这张图片 */
-    download(p) {
-        if (this.workData && this.workData.body.id === this.cfg.workId) {
-            _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('crawlIdList', [
-                {
-                    id: this.cfg.workId,
-                    type: 'illusts',
-                    downloadIndexes: p !== undefined && this.workData.body.pageCount > 1
-                        ? [this.index]
-                        : undefined,
-                },
-            ]);
-        }
-    }
-    // 添加复制链接按钮
-    addCopyWorkLinkBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_复制作品链接') + ' (L)');
-        li.classList.add(this.addBtnClass);
-        li.id = 'imageViewerCopyWorkLinkBtn';
-        li.innerHTML = `
-    <svg class="icon" aria-hidden="true">
-  <use xlink:href="#link"></use>
-</svg>`;
-        this.addBtn(li);
-        li.addEventListener('click', this.copyWorkLink.bind(this));
-    }
-    async copyWorkLink() {
-        const url = `https://www.pixiv.net/artworks/${this.cfg.workId}`;
-        navigator.clipboard.writeText(url);
-        _Toast__WEBPACK_IMPORTED_MODULE_4__.toast.success(_Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_已复制作品链接'));
-    }
-    // 添加复制按钮
-    addCopyBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_复制摘要数据'));
-        li.classList.add(this.addBtnClass);
-        li.textContent = '↓';
-        li.id = 'imageViewerCopyBtn';
-        li.innerHTML = `
-    <svg class="icon" aria-hidden="true">
-  <use xlink:href="#copy"></use>
-</svg>`;
-        this.addBtn(li);
-        li.addEventListener('click', this.copy.bind(this));
-    }
-    copy() {
-        _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_13__.copyWorkInfo.receive({
-            id: this.cfg.workId,
-            type: 'illusts',
-        }, this.index);
-    }
-    // 添加收藏按钮
-    addBookmarkBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_收藏') + ' (B)');
-        li.classList.add(this.addBtnClass);
-        // 这个五角星显示的比较小，需要单独加大字号
-        li.style.fontSize = '20px';
-        li.textContent = '✩';
-        li.id = 'imageViewerBookmarkBtn';
-        // 显示这个作品的收藏状态
-        const bookmarked = this.workData.body.bookmarkData !== null;
-        if (bookmarked) {
-            li.classList.add('bookmarked');
-        }
-        this.addBtn(li);
-        li.addEventListener('click', () => {
-            // 添加收藏。确认之后（没有启用收藏面板时就是点击时）下载这个作品
-            this.addBookmark(() => {
-                _download_DownloadOnClickBookmark__WEBPACK_IMPORTED_MODULE_11__.downloadOnClickBookmark.send(this.workData.body.illustId);
-            });
-        });
-    }
-    // 添加点赞按钮
-    addLikeBtn() {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'button');
-        li.setAttribute('title', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_点赞'));
-        li.classList.add(this.addBtnClass);
-        li.id = 'imageViewerLikeBtn';
-        li.innerHTML = `
-    <svg class="icon" aria-hidden="true">
-  <use xlink:href="#like-line"></use>
-</svg>`;
-        // 显示这个作品的点赞状态
-        if (this.workData.body.likeData) {
-            li.classList.add('liked');
-        }
-        this.addBtn(li);
-        li.addEventListener('click', async () => {
-            const liked = await _LikeWork__WEBPACK_IMPORTED_MODULE_8__.likeWork.like(this.cfg.workId, 'illusts');
-            if (liked) {
-                // 点赞成功后，把按钮设为高亮色
-                li.classList.add('liked');
-            }
-        });
-    }
-    /**添加收藏
-     *
-     * @param onConfirmed 用户确认收藏之后（没有显示操作面板时，就是开始收藏之前）调用。
-     * 此时还没有发送收藏请求；用户取消了操作面板时不会调用它。
-     */
-    async addBookmark(onConfirmed) {
-        // 按照“是否添加标签”设置来决定使用原始标签还是翻译后的标签
-        let tags = _Bookmark__WEBPACK_IMPORTED_MODULE_6__.bookmark.getTagsBySetting(this.workData);
-        let restrict = undefined;
-        // 是否添加标签。不指定时使用“是否添加标签”设置的值
-        let needAddTag = undefined;
-        // 启用了操作面板时，先显示面板，等用户在面板上确认之后再收藏
-        if (_setting_Settings__WEBPACK_IMPORTED_MODULE_16__.settings.showBookmarkPanel) {
-            // 面板显示期间要禁用查看器自己的键盘响应。
-            // 查看器（viewerjs）在 document 上监听了 keydown，按 Esc 会关闭查看器、按方向键、空格会在背后切换图片、控制播放，
-            // 而本模块的快捷键监听只能拦住本模块自己的处理，拦不住查看器内部的监听
-            const keyboard = this.myViewer.options.keyboard;
-            this.myViewer.options.keyboard = false;
-            let option;
-            try {
-                option = await _BookmarkPanel__WEBPACK_IMPORTED_MODULE_7__.bookmarkPanel.show(this.cfg.workId, 'illusts', this.workData);
-            }
-            finally {
-                this.myViewer.options.keyboard = keyboard;
-            }
-            if (!option) {
-                // 用户取消了面板，不进行收藏
-                return;
-            }
-            tags = option.tags;
-            restrict = option.restrict;
-            needAddTag = true;
-        }
-        // 用户已经确认收藏（没有启用面板时就是开始收藏）。在发送收藏请求之前通知调用方
-        onConfirmed?.();
-        // 显示提示
-        _Toast__WEBPACK_IMPORTED_MODULE_4__.toast.show(_Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_收藏'), {
-            bgColor: _Colors__WEBPACK_IMPORTED_MODULE_10__.Colors.bgBlue,
-        });
-        const status = await _Bookmark__WEBPACK_IMPORTED_MODULE_6__.bookmark.add(this.cfg.workId, 'illusts', tags, needAddTag, restrict);
-        if (status === 200) {
-            _Toast__WEBPACK_IMPORTED_MODULE_4__.toast.success(_Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_已收藏'));
-            // 收藏成功后，更新按钮的样式
-            const btn = document.querySelector('#imageViewerBookmarkBtn');
-            if (btn) {
-                btn.classList.add('bookmarked');
-            }
-        }
-        else {
-            const msg = _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_添加收藏失败');
-            _MsgBox__WEBPACK_IMPORTED_MODULE_18__.msgBox.error(msg);
-            _Toast__WEBPACK_IMPORTED_MODULE_4__.toast.error(msg);
-        }
-    }
-}
-
 
 
 /***/ }),
@@ -18439,7 +17784,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../setting/Settings */ "./src/ts/setting/Settings.ts");
 /* harmony import */ var _ButtonsOnThumbConfig__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./ButtonsOnThumbConfig */ "./src/ts/buttonsOnThumb/ButtonsOnThumbConfig.ts");
 /* harmony import */ var _Language__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../Language */ "./src/ts/Language.ts");
-/* harmony import */ var _ImageViewer__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../ImageViewer */ "./src/ts/ImageViewer.ts");
+/* harmony import */ var _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../imageViewer/ImageViewer */ "./src/ts/imageViewer/ImageViewer.ts");
 /* harmony import */ var _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ../CopyWorkInfo */ "./src/ts/CopyWorkInfo.ts");
 /* harmony import */ var _LikeWork__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ../LikeWork */ "./src/ts/LikeWork.ts");
 
@@ -18565,13 +17910,7 @@ class ButtonsOnArtworkPage extends _ButtonsOnThumbConfig__WEBPACK_IMPORTED_MODUL
             id,
         };
         if (config.name === 'zoomBtnOnThumb') {
-            new _ImageViewer__WEBPACK_IMPORTED_MODULE_8__.ImageViewer({
-                workId: id,
-                initialViewIndex: index,
-                imageSize: _setting_Settings__WEBPACK_IMPORTED_MODULE_5__.settings.magnifierSize,
-                autoStart: true,
-                showLoading: true,
-            });
+            _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_8__.imageViewer.open(id, index);
         }
         else if (config.name === 'copyBtnOnThumb') {
             _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_9__.copyWorkInfo.receive(idData, index);
@@ -18621,15 +17960,13 @@ new ButtonsOnArtworkPage();
 "use strict";
 __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _EVT__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../EVT */ "./src/ts/EVT.ts");
-/* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../setting/Settings */ "./src/ts/setting/Settings.ts");
-/* harmony import */ var _ArtworkThumbnail__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../ArtworkThumbnail */ "./src/ts/ArtworkThumbnail.ts");
-/* harmony import */ var _ImageViewer__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../ImageViewer */ "./src/ts/ImageViewer.ts");
-/* harmony import */ var _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../CopyWorkInfo */ "./src/ts/CopyWorkInfo.ts");
-/* harmony import */ var _LikeWork__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../LikeWork */ "./src/ts/LikeWork.ts");
-/* harmony import */ var _pageFunciton_DisplayThumbnailListOnMultiImageWorkPage__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../pageFunciton/DisplayThumbnailListOnMultiImageWorkPage */ "./src/ts/pageFunciton/DisplayThumbnailListOnMultiImageWorkPage.ts");
-/* harmony import */ var _ButtonsOnThumbOnPC__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ./ButtonsOnThumbOnPC */ "./src/ts/buttonsOnThumb/ButtonsOnThumbOnPC.ts");
-/* harmony import */ var _store_States__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../store/States */ "./src/ts/store/States.ts");
-
+/* harmony import */ var _ArtworkThumbnail__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../ArtworkThumbnail */ "./src/ts/ArtworkThumbnail.ts");
+/* harmony import */ var _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../imageViewer/ImageViewer */ "./src/ts/imageViewer/ImageViewer.ts");
+/* harmony import */ var _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../CopyWorkInfo */ "./src/ts/CopyWorkInfo.ts");
+/* harmony import */ var _LikeWork__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../LikeWork */ "./src/ts/LikeWork.ts");
+/* harmony import */ var _pageFunciton_DisplayThumbnailListOnMultiImageWorkPage__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../pageFunciton/DisplayThumbnailListOnMultiImageWorkPage */ "./src/ts/pageFunciton/DisplayThumbnailListOnMultiImageWorkPage.ts");
+/* harmony import */ var _ButtonsOnThumbOnPC__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ./ButtonsOnThumbOnPC */ "./src/ts/buttonsOnThumb/ButtonsOnThumbOnPC.ts");
+/* harmony import */ var _store_States__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../store/States */ "./src/ts/store/States.ts");
 
 
 
@@ -18639,48 +17976,43 @@ __webpack_require__.r(__webpack_exports__);
 
 
 // 在图片作品的缩略图上显示一些按钮
-class ButtonsOnArtworkThumbOnPC extends _ButtonsOnThumbOnPC__WEBPACK_IMPORTED_MODULE_7__.ButtonsOnThumbOnPC {
+class ButtonsOnArtworkThumbOnPC extends _ButtonsOnThumbOnPC__WEBPACK_IMPORTED_MODULE_6__.ButtonsOnThumbOnPC {
     getThumbnail() {
-        return _ArtworkThumbnail__WEBPACK_IMPORTED_MODULE_2__.artworkThumbnail;
+        return _ArtworkThumbnail__WEBPACK_IMPORTED_MODULE_1__.artworkThumbnail;
     }
     shouldShowBtn(config, el) {
         // 在多图作品页面里的缩略图列表上触发时，不显示放大按钮，因为点击图片即可放大
         if (config.name === 'zoomBtnOnThumb') {
-            return !_pageFunciton_DisplayThumbnailListOnMultiImageWorkPage__WEBPACK_IMPORTED_MODULE_6__.displayThumbnailListOnMultiImageWorkPage.checkLI(el);
+            return !_pageFunciton_DisplayThumbnailListOnMultiImageWorkPage__WEBPACK_IMPORTED_MODULE_5__.displayThumbnailListOnMultiImageWorkPage.checkLI(el);
         }
         return true;
     }
     clickBtn(config) {
         let index = 0;
-        const onThumbList = _pageFunciton_DisplayThumbnailListOnMultiImageWorkPage__WEBPACK_IMPORTED_MODULE_6__.displayThumbnailListOnMultiImageWorkPage.checkLI(this.workEL);
+        const onThumbList = _pageFunciton_DisplayThumbnailListOnMultiImageWorkPage__WEBPACK_IMPORTED_MODULE_5__.displayThumbnailListOnMultiImageWorkPage.checkLI(this.workEL);
         // 在多图作品的缩略图列表上触发时，通过 data-index 属性获取序号
         if (onThumbList) {
             index = Number.parseInt(this.workEL.dataset.index);
         }
         else {
             // 在非多图作品的缩略图上触发时，从状态记录里获取当前作品查看的是第几张图片
-            index = _store_States__WEBPACK_IMPORTED_MODULE_8__.states.indexRecord[this.currentId] || 0;
+            index = _store_States__WEBPACK_IMPORTED_MODULE_7__.states.indexRecord[this.currentId] || 0;
         }
         const idData = {
             type: 'illusts',
             id: this.currentId,
         };
         if (config.name === 'zoomBtnOnThumb') {
-            new _ImageViewer__WEBPACK_IMPORTED_MODULE_3__.ImageViewer({
-                workId: this.currentId,
-                imageSize: _setting_Settings__WEBPACK_IMPORTED_MODULE_1__.settings.magnifierSize,
-                autoStart: true,
-                showLoading: true,
-            });
+            _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_2__.imageViewer.open(this.currentId);
         }
         else if (config.name === 'copyBtnOnThumb') {
-            _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_4__.copyWorkInfo.receive(idData, index);
+            _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_3__.copyWorkInfo.receive(idData, index);
         }
         else if (config.name === 'bookmarkBtnOnThumb') {
             this.bookmarkWork();
         }
         else if (config.name === 'likeBtnOnThumb') {
-            _LikeWork__WEBPACK_IMPORTED_MODULE_5__.likeWork.like(this.currentId);
+            _LikeWork__WEBPACK_IMPORTED_MODULE_4__.likeWork.like(this.currentId);
         }
         else if (config.name === 'downloadBtnOnThumb') {
             // 在多图作品的缩略图列表上点击下载按钮时，只下载这一张图片
@@ -40016,6 +39348,818 @@ const workPublishTime = new WorkPublishTime();
 
 /***/ }),
 
+/***/ "./src/ts/imageViewer/ImageViewer.ts":
+/*!*******************************************!*\
+  !*** ./src/ts/imageViewer/ImageViewer.ts ***!
+  \*******************************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   imageViewer: () => (/* binding */ imageViewer)
+/* harmony export */ });
+/* harmony import */ var _BookmarkPanel__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../BookmarkPanel */ "./src/ts/BookmarkPanel.ts");
+/* harmony import */ var _EVT__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../EVT */ "./src/ts/EVT.ts");
+/* harmony import */ var _Language__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../Language */ "./src/ts/Language.ts");
+/* harmony import */ var _Loading__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../Loading */ "./src/ts/Loading.ts");
+/* harmony import */ var _PageType__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../PageType */ "./src/ts/PageType.ts");
+/* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../setting/Settings */ "./src/ts/setting/Settings.ts");
+/* harmony import */ var _ShowOneTimeMsg__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../ShowOneTimeMsg */ "./src/ts/ShowOneTimeMsg.ts");
+/* harmony import */ var _store_CacheWorkData__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../store/CacheWorkData */ "./src/ts/store/CacheWorkData.ts");
+/* harmony import */ var _store_States__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../store/States */ "./src/ts/store/States.ts");
+/* harmony import */ var _Toast__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ../Toast */ "./src/ts/Toast.ts");
+/* harmony import */ var _Tools__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ../Tools */ "./src/ts/Tools.ts");
+/* harmony import */ var _utils_DateFormat__WEBPACK_IMPORTED_MODULE_11__ = __webpack_require__(/*! ../utils/DateFormat */ "./src/ts/utils/DateFormat.ts");
+/* harmony import */ var _ImageViewerStage__WEBPACK_IMPORTED_MODULE_12__ = __webpack_require__(/*! ./ImageViewerStage */ "./src/ts/imageViewer/ImageViewerStage.ts");
+/* harmony import */ var _ImageViewerToolbar__WEBPACK_IMPORTED_MODULE_13__ = __webpack_require__(/*! ./ImageViewerToolbar */ "./src/ts/imageViewer/ImageViewerToolbar.ts");
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/** 查看图片作品的大图。只在 PC 端使用
+ *
+ * 使用方法：
+ * - imageViewer.open(作品id, 图片索引) 打开查看器。不传索引时显示上次查看的那一张
+ * - imageViewer.close() 关闭查看器
+ */
+class ImageViewer {
+    view;
+    /** 打开请求的序号。查看器只响应最后一次打开请求 */
+    requestId = 0;
+    /** 滚轮事件节流用的时间戳 */
+    lastWheelTime = 0;
+    /** 查看器打开时处理的按键（不带修饰键） */
+    keyActions = {
+        Escape: () => this.close(),
+        ArrowLeft: (view) => this.show(view.index - 1),
+        ArrowRight: (view) => this.show(view.index + 1),
+        ArrowUp: (view) => view.stage.zoomStep(true),
+        ArrowDown: (view) => view.stage.zoomStep(false),
+        KeyF: (view) => view.stage.toggleOriginalSize(),
+        KeyC: (view) => view.toolbar.downloadCurrent(),
+        KeyD: (view) => view.toolbar.downloadWork(),
+        KeyL: (view) => view.toolbar.copyLink(),
+        KeyB: (view) => view.toolbar.addBookmark(),
+    };
+    get isOpen() {
+        return !!this.view;
+    }
+    async open(workId, index) {
+        const requestId = ++this.requestId;
+        const workData = await this.getWorkData(workId);
+        if (!workData || requestId !== this.requestId) {
+            return;
+        }
+        this.destroy();
+        this.view = this.createView(workData);
+        _store_States__WEBPACK_IMPORTED_MODULE_8__.states.imageViewerIsShow = true;
+        // 使用 || 是为了让 NaN 也回退到 0
+        this.show((index ?? _store_States__WEBPACK_IMPORTED_MODULE_8__.states.indexRecord[workId]) || 0);
+        _ShowOneTimeMsg__WEBPACK_IMPORTED_MODULE_6__.showOneTimeMsg.show('tipImageViewer', _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_图片查看器的快捷键列表'), _Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_图片查看器'));
+    }
+    close() {
+        // 同时取消还在获取数据的打开请求
+        this.requestId++;
+        this.destroy();
+    }
+    /** 这次按键是否由查看器处理。全局快捷键模块会据此忽略相同的按键 */
+    ownsKey(ev) {
+        // 收藏面板打开时不响应，避免按键影响背后的查看器
+        if (!this.view || _BookmarkPanel__WEBPACK_IMPORTED_MODULE_0__.bookmarkPanel.isOpen) {
+            return false;
+        }
+        if (ev.ctrlKey || ev.shiftKey || ev.altKey || ev.metaKey) {
+            return false;
+        }
+        // 用户可能正在输入文字，例如在查看器打开时调出了设置面板
+        const target = ev.target;
+        if (target?.tagName === 'INPUT' ||
+            target?.tagName === 'TEXTAREA' ||
+            target?.isContentEditable) {
+            return false;
+        }
+        return Object.prototype.hasOwnProperty.call(this.keyActions, ev.code);
+    }
+    async getWorkData(workId) {
+        const needLoading = !_store_CacheWorkData__WEBPACK_IMPORTED_MODULE_7__.cacheWorkData.get(workId, 'artwork');
+        needLoading && (_Loading__WEBPACK_IMPORTED_MODULE_3__.loading.show = true);
+        try {
+            const unlisted = _PageType__WEBPACK_IMPORTED_MODULE_4__.pageType.type === _PageType__WEBPACK_IMPORTED_MODULE_4__.pageType.list.Unlisted;
+            return await _store_CacheWorkData__WEBPACK_IMPORTED_MODULE_7__.cacheWorkData.getWorkDataAsync(workId, 'artwork', unlisted);
+        }
+        catch {
+            _Toast__WEBPACK_IMPORTED_MODULE_9__.toast.error(_Language__WEBPACK_IMPORTED_MODULE_2__.lang.transl('_获取作品数据失败'));
+        }
+        finally {
+            needLoading && (_Loading__WEBPACK_IMPORTED_MODULE_3__.loading.show = false);
+        }
+    }
+    createView(workData) {
+        const body = workData.body;
+        const controller = new AbortController();
+        const { signal } = controller;
+        const root = document.createElement('div');
+        root.className = 'ppd-imageViewer';
+        root.innerHTML = `
+    <div class="ppd-imageViewer-stage"></div>
+    <button type="button" class="ppd-imageViewer-close">
+      <svg class="icon" aria-hidden="true"><use xlink:href="#close"></use></svg>
+    </button>
+    <div class="ppd-imageViewer-footer">
+      <div class="ppd-imageViewer-title"></div>
+      <div class="ppd-imageViewer-toolbar">
+        <button type="button" class="ppd-imageViewer-prev">
+          <svg class="icon" aria-hidden="true"><use xlink:href="#arrow-up-2"></use></svg>
+        </button>
+        <button type="button" class="ppd-imageViewer-next">
+          <svg class="icon" aria-hidden="true"><use xlink:href="#arrow-up-2"></use></svg>
+        </button>
+      </div>
+      <div class="ppd-imageViewer-thumbnails"><ul></ul></div>
+    </div>`;
+        const find = (name) => root.querySelector(`.ppd-imageViewer-${name}`);
+        const footer = find('footer');
+        const toolbarElement = find('toolbar');
+        const thumbnails = root.querySelector('.ppd-imageViewer-thumbnails ul');
+        const firstURL = body.urls[_setting_Settings__WEBPACK_IMPORTED_MODULE_5__.settings.magnifierSize] || body.urls.original;
+        const urls = [];
+        for (let i = 0; i < body.pageCount; i++) {
+            urls.push(firstURL.replace('p0', 'p' + i));
+            const thumb = _Tools__WEBPACK_IMPORTED_MODULE_10__.Tools.convertThumbURLTo540px(body.urls.thumb.replace('p0', 'p' + i));
+            thumbnails.insertAdjacentHTML('beforeend', `<li data-index="${i}"><img src="${thumb}" loading="lazy" alt=""></li>`);
+        }
+        if (body.pageCount === 1) {
+            // 单图作品不显示缩略图，但保留占位，避免工具栏下移
+            find('thumbnails').style.visibility = 'hidden';
+        }
+        document.body.append(root);
+        const stage = new _ImageViewerStage__WEBPACK_IMPORTED_MODULE_12__.ImageViewerStage({
+            element: find('stage'),
+            footer,
+            canSwipe: body.pageCount > 1,
+            signal,
+            onSize: ({ width, height }) => this.showTitle(workData, width, height),
+            onLoad: () => this.preload(),
+            onClickBlank: () => this.close(),
+            onSwipe: (step) => this.show(this.view.index + step),
+            onOriginalSizeChange: (originalSize) => this.view.toolbar.setOriginalSizeActive(originalSize),
+        });
+        const toolbar = new _ImageViewerToolbar__WEBPACK_IMPORTED_MODULE_13__.ImageViewerToolbar({
+            element: toolbarElement,
+            workData,
+            getIndex: () => this.view.index,
+            toggleOriginalSize: () => stage.toggleOriginalSize(),
+        });
+        find('close').addEventListener('click', () => this.close());
+        find('prev').addEventListener('click', () => this.show(this.view.index - 1));
+        find('next').addEventListener('click', () => this.show(this.view.index + 1));
+        thumbnails.addEventListener('click', (ev) => {
+            const li = ev.target.closest('li');
+            if (li) {
+                this.show(Number(li.dataset.index));
+            }
+        });
+        // 点击工具栏里的其他按钮时，隐藏作品信息面板
+        toolbarElement.addEventListener('click', (ev) => {
+            const target = ev.target;
+            if (!target.closest('#imageViewerDetailInfoBtn')) {
+                _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('hideImageViewerDetailInfo');
+            }
+        });
+        // 点击查看器里的按钮时不转移焦点，避免之后按空格或回车时重复触发按钮
+        root.addEventListener('mousedown', (ev) => ev.preventDefault());
+        root.addEventListener('wheel', (ev) => this.onWheel(ev), {
+            passive: false,
+        });
+        window.addEventListener('keydown', (ev) => this.onKeyDown(ev), {
+            capture: true,
+            signal,
+        });
+        window.addEventListener('resize', () => {
+            stage.layout();
+            this.centerThumbnail();
+        }, { signal });
+        // 一级快捷键 复制当前作品的信息
+        window.addEventListener(_EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.list.commandCopyWorkInfo, () => toolbar.copyWorkInfo(), { signal });
+        // 打开期间禁止页面滚动。用 padding 补偿滚动条消失后的宽度，避免页面晃动
+        const bodyPaddingRight = document.body.style.paddingRight;
+        const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+        if (scrollbarWidth > 0) {
+            const padding = parseFloat(getComputedStyle(document.body).paddingRight);
+            document.body.style.paddingRight = padding + scrollbarWidth + 'px';
+        }
+        document.body.classList.add('ppd-imageViewer-open');
+        document.activeElement?.blur?.();
+        return {
+            workId: body.id,
+            urls,
+            index: -1,
+            root,
+            title: find('title'),
+            thumbnails,
+            stage,
+            toolbar,
+            controller,
+            bodyPaddingRight,
+        };
+    }
+    destroy() {
+        const view = this.view;
+        if (!view) {
+            return;
+        }
+        this.view = undefined;
+        view.controller.abort();
+        view.stage.removeImage();
+        view.root.remove();
+        document.body.classList.remove('ppd-imageViewer-open');
+        document.body.style.paddingRight = view.bodyPaddingRight;
+        _store_States__WEBPACK_IMPORTED_MODULE_8__.states.imageViewerIsShow = false;
+        _EVT__WEBPACK_IMPORTED_MODULE_1__.EVT.fire('hideImageViewerDetailInfo');
+    }
+    /** 显示指定索引的图片。超出范围时首尾循环 */
+    show(index) {
+        const view = this.view;
+        const count = view.urls.length;
+        const next = ((index % count) + count) % count;
+        if (next === view.index) {
+            return;
+        }
+        view.index = next;
+        _store_States__WEBPACK_IMPORTED_MODULE_8__.states.indexRecord[view.workId] = next;
+        view.title.textContent = '';
+        view.thumbnails.querySelector('.active')?.classList.remove('active');
+        view.thumbnails.children[next].classList.add('active');
+        this.centerThumbnail();
+        view.stage.load(view.urls[next]);
+    }
+    /** 移动缩略图栏，让当前图片的缩略图居中 */
+    centerThumbnail() {
+        const view = this.view;
+        const active = view.thumbnails.children[view.index];
+        const offset = view.root.clientWidth / 2 - active.offsetLeft - active.offsetWidth / 2;
+        view.thumbnails.style.transform = `translateX(${offset}px)`;
+    }
+    showTitle(workData, width, height) {
+        const view = this.view;
+        const date = workData.body.uploadDate
+            ? _utils_DateFormat__WEBPACK_IMPORTED_MODULE_11__.DateFormat.format(workData.body.uploadDate, _setting_Settings__WEBPACK_IMPORTED_MODULE_5__.settings.dateFormat)
+            : '';
+        const name = view.urls[view.index].split('/').pop();
+        view.title.textContent = `${date} ${name} (${width} × ${height})`.trim();
+    }
+    /** 预加载下一张图片 */
+    preload() {
+        const view = this.view;
+        if (view.urls.length > 1) {
+            new Image().src = view.urls[(view.index + 1) % view.urls.length];
+        }
+    }
+    onKeyDown(ev) {
+        if (!this.ownsKey(ev)) {
+            return;
+        }
+        // 阻止 Pixiv 响应这些按键，例如用方向键切换作品
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.keyActions[ev.code](this.view);
+    }
+    /** 滚轮在图片上时缩放图片，在其他位置时切换图片 */
+    onWheel(ev) {
+        ev.preventDefault();
+        if (ev.deltaY === 0 || ev.timeStamp - this.lastWheelTime < 50) {
+            return;
+        }
+        this.lastWheelTime = ev.timeStamp;
+        const view = this.view;
+        if (ev.target === view.stage.image) {
+            view.stage.zoomStep(ev.deltaY < 0, { x: ev.clientX, y: ev.clientY });
+        }
+        else {
+            this.show(view.index + (ev.deltaY > 0 ? 1 : -1));
+        }
+    }
+}
+const imageViewer = new ImageViewer();
+
+
+
+/***/ }),
+
+/***/ "./src/ts/imageViewer/ImageViewerMath.ts":
+/*!***********************************************!*\
+  !*** ./src/ts/imageViewer/ImageViewerMath.ts ***!
+  \***********************************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   clampScale: () => (/* binding */ clampScale),
+/* harmony export */   fitTransform: () => (/* binding */ fitTransform),
+/* harmony export */   originalTransform: () => (/* binding */ originalTransform),
+/* harmony export */   stepScale: () => (/* binding */ stepScale),
+/* harmony export */   zoomAt: () => (/* binding */ zoomAt)
+/* harmony export */ });
+// 图片查看器的布局和缩放计算。纯函数，不依赖其他模块
+/** 最小缩放比例 */
+const minScale = 0.01;
+/** 最大缩放比例 */
+const maxScale = 100;
+/** 自适应模式下，图片最多占用可用区域的比例 */
+const fitRatio = 0.9;
+/** 滚轮和方向键每次缩放的倍数 */
+const stepRatio = 1.1;
+/** 把缩放比例限制在允许的范围内 */
+function clampScale(scale) {
+    return Math.min(Math.max(scale, minScale), maxScale);
+}
+/** 滚轮和方向键的单步缩放。接近 100% 时吸附到 100%，方便用户回到原始尺寸 */
+function stepScale(scale, zoomIn) {
+    const next = clampScale(zoomIn ? scale * stepRatio : scale / stepRatio);
+    return next > 0.95 && next < 1.05 ? 1 : next;
+}
+/** 图片可用区域的高度：视口减去底部栏 */
+function areaHeight(viewport, footerHeight) {
+    return Math.max(viewport.height - footerHeight, 1);
+}
+/** 自适应布局：完整显示在底部栏上方并居中。小图不放大 */
+function fitTransform(image, viewport, footerHeight) {
+    const height = areaHeight(viewport, footerHeight);
+    const scale = Math.min(1, fitRatio * Math.min(viewport.width / image.width, height / image.height));
+    return {
+        scale,
+        x: (viewport.width - image.width * scale) / 2,
+        y: (height - image.height * scale) / 2,
+    };
+}
+/** 1:1 布局：图片以 center 为中心显示（默认是底部栏上方区域的中心）。
+ *
+ * 图片高度超出底部栏上方区域时，从顶部开始显示 */
+function originalTransform(image, viewport, footerHeight, center) {
+    const height = areaHeight(viewport, footerHeight);
+    const { x, y } = center ?? { x: viewport.width / 2, y: height / 2 };
+    return {
+        scale: 1,
+        x: x - image.width / 2,
+        y: image.height > height ? 0 : y - image.height / 2,
+    };
+}
+/** 缩放到指定比例，并保持 point 处的图片内容位置不变 */
+function zoomAt(transform, scale, point) {
+    const factor = scale / transform.scale;
+    return {
+        scale,
+        x: point.x - (point.x - transform.x) * factor,
+        y: point.y - (point.y - transform.y) * factor,
+    };
+}
+
+
+/***/ }),
+
+/***/ "./src/ts/imageViewer/ImageViewerStage.ts":
+/*!************************************************!*\
+  !*** ./src/ts/imageViewer/ImageViewerStage.ts ***!
+  \************************************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   ImageViewerStage: () => (/* binding */ ImageViewerStage)
+/* harmony export */ });
+/* harmony import */ var _ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./ImageViewerMath */ "./src/ts/imageViewer/ImageViewerMath.ts");
+
+/** 图片查看器的大图区域：加载图片、布局、缩放、拖动、触摸手势 */
+class ImageViewerStage {
+    constructor(options) {
+        this.options = options;
+        this.bindEvents();
+    }
+    options;
+    /** 当前显示的图片元素 */
+    image;
+    /** 是否已经按当前图片的尺寸完成了布局 */
+    ready = false;
+    /** 是否处于 1:1 模式。切换图片后保持 */
+    originalSize = false;
+    transform = { scale: 1, x: 0, y: 0 };
+    /** 当前按住的指针及其最新位置 */
+    pointers = new Map();
+    /** 本次按下的起始位置 */
+    start = { x: 0, y: 0 };
+    /** 本次按下后是否发生过拖动。拖动后松开不算点击 */
+    moved = false;
+    /** 本次是否在图片外的空白处按下 */
+    pressedOnBlank = false;
+    /** 本次触摸手势是否用于滑动切换图片 */
+    swiping = false;
+    /** 显示一张图片，替换掉当前的图片 */
+    load(url) {
+        this.removeImage();
+        const image = document.createElement('img');
+        image.alt = '';
+        image.draggable = false;
+        image.style.visibility = 'hidden';
+        this.image = image;
+        this.options.element.classList.add('loading');
+        image.addEventListener('load', () => {
+            if (image !== this.image) {
+                return;
+            }
+            this.showImage();
+            this.options.element.classList.remove('loading');
+            this.options.onLoad();
+        });
+        image.addEventListener('error', () => {
+            if (image === this.image) {
+                this.options.element.classList.remove('loading');
+            }
+        });
+        image.src = url;
+        this.options.element.append(image);
+        this.waitForSize(image);
+    }
+    /** 移除当前图片，并取消未完成的请求 */
+    removeImage() {
+        const image = this.image;
+        this.image = undefined;
+        this.ready = false;
+        if (image) {
+            image.src = '';
+            image.remove();
+        }
+    }
+    /** 按当前模式重新布局 */
+    layout() {
+        if (!this.ready) {
+            return;
+        }
+        const fn = this.originalSize ? _ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.originalTransform : _ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.fitTransform;
+        this.apply(fn(this.imageSize(), this.viewport(), this.footerHeight()));
+    }
+    /** 切换 1:1 模式 */
+    toggleOriginalSize() {
+        this.originalSize = !this.originalSize;
+        this.options.onOriginalSizeChange(this.originalSize);
+        if (!this.ready) {
+            return;
+        }
+        if (!this.originalSize) {
+            this.layout();
+            return;
+        }
+        // 进入 1:1 时以图片当前的中心缩放，保留用户拖动后的位置
+        this.apply((0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.originalTransform)(this.imageSize(), this.viewport(), this.footerHeight(), this.imageCenter()));
+    }
+    /** 放大或缩小一步。point 是缩放中心，默认为图片中心 */
+    zoomStep(zoomIn, point) {
+        if (!this.ready) {
+            return;
+        }
+        const scale = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.stepScale)(this.transform.scale, zoomIn);
+        this.apply((0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.zoomAt)(this.transform, scale, point ?? this.imageCenter()));
+    }
+    /** 图片加载过程中，一旦知道了原始尺寸就按最终布局显示，避免加载完成后画面跳动 */
+    waitForSize(image) {
+        if (image !== this.image || this.ready) {
+            return;
+        }
+        if (image.naturalWidth > 0) {
+            this.showImage();
+        }
+        else if (!image.complete) {
+            window.requestAnimationFrame(() => this.waitForSize(image));
+        }
+    }
+    showImage() {
+        if (this.ready || !this.image) {
+            return;
+        }
+        this.ready = true;
+        // 先显示标题等内容，它们可能影响底部栏的高度
+        this.options.onSize(this.imageSize());
+        this.layout();
+        this.image.style.visibility = '';
+    }
+    imageSize() {
+        return {
+            width: this.image.naturalWidth,
+            height: this.image.naturalHeight,
+        };
+    }
+    viewport() {
+        return {
+            width: this.options.element.clientWidth,
+            height: this.options.element.clientHeight,
+        };
+    }
+    footerHeight() {
+        return this.options.footer.offsetHeight;
+    }
+    imageCenter() {
+        const { width, height } = this.imageSize();
+        const { x, y, scale } = this.transform;
+        return { x: x + (width * scale) / 2, y: y + (height * scale) / 2 };
+    }
+    apply(transform) {
+        this.transform = transform;
+        const image = this.image;
+        const { width, height } = this.imageSize();
+        // 用宽高控制大小、用 translate 控制位置。不使用 scale()，避免大图模糊
+        image.style.width = width * transform.scale + 'px';
+        image.style.height = height * transform.scale + 'px';
+        image.style.transform = `translate(${transform.x}px, ${transform.y}px)`;
+    }
+    /** 图片是否完整地显示在视口内 */
+    isImageInViewport() {
+        if (!this.ready) {
+            return false;
+        }
+        const { width, height } = this.imageSize();
+        const viewport = this.viewport();
+        const { x, y, scale } = this.transform;
+        return (x >= 0 &&
+            y >= 0 &&
+            x + width * scale <= viewport.width &&
+            y + height * scale <= viewport.height);
+    }
+    bindEvents() {
+        const { element, signal } = this.options;
+        element.addEventListener('pointerdown', (ev) => this.onPointerDown(ev), {
+            signal,
+        });
+        // 移动和松开监听在 window 上，这样指针移到底部栏或窗口外时也能继续处理
+        window.addEventListener('pointermove', (ev) => this.onPointerMove(ev), {
+            signal,
+        });
+        for (const type of ['pointerup', 'pointercancel']) {
+            window.addEventListener(type, (ev) => this.pointers.delete(ev.pointerId), { signal });
+        }
+        element.addEventListener('click', (ev) => {
+            // 只有在空白处按下并松开、期间没有拖动，才算点击空白处
+            if (ev.target === element && this.pressedOnBlank && !this.moved) {
+                this.options.onClickBlank();
+            }
+        }, { signal });
+        element.addEventListener('dblclick', (ev) => {
+            if (ev.target === this.image) {
+                this.toggleOriginalSize();
+            }
+        }, { signal });
+    }
+    onPointerDown(ev) {
+        this.pressedOnBlank = ev.target === this.options.element;
+        if (ev.button !== 0 || ev.ctrlKey) {
+            return;
+        }
+        // 阻止鼠标拖动图片、选择文字。触摸由样式里的 touch-action: none 处理，
+        // 不能在这里阻止默认行为，否则点按和双击不会产生 click、dblclick 事件
+        if (ev.pointerType !== 'touch') {
+            ev.preventDefault();
+        }
+        const point = { x: ev.clientX, y: ev.clientY };
+        if (this.pointers.size === 0) {
+            this.start = point;
+            this.moved = false;
+        }
+        this.pointers.set(ev.pointerId, point);
+        if (this.pointers.size > 1) {
+            this.moved = true;
+        }
+        this.swiping =
+            ev.pointerType === 'touch' &&
+                this.pointers.size === 1 &&
+                this.options.canSwipe &&
+                this.isImageInViewport();
+    }
+    onPointerMove(ev) {
+        const previous = this.pointers.get(ev.pointerId);
+        if (!previous) {
+            return;
+        }
+        const point = { x: ev.clientX, y: ev.clientY };
+        if (this.pointers.size > 1) {
+            this.pinch(ev.pointerId, point);
+            return;
+        }
+        this.pointers.set(ev.pointerId, point);
+        const dx = point.x - this.start.x;
+        const dy = point.y - this.start.y;
+        if (Math.hypot(dx, dy) > 5) {
+            this.moved = true;
+        }
+        if (this.swiping) {
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+                // 一次手势只切换一张图片
+                this.swiping = false;
+                this.pointers.clear();
+                this.options.onSwipe(dx > 0 ? -1 : 1);
+            }
+            return;
+        }
+        if (this.ready) {
+            this.apply({
+                scale: this.transform.scale,
+                x: this.transform.x + point.x - previous.x,
+                y: this.transform.y + point.y - previous.y,
+            });
+        }
+    }
+    /** 双指缩放：按两指距离的变化缩放，并跟随两指中点移动 */
+    pinch(pointerId, point) {
+        const [a, b] = this.pointers.values();
+        this.pointers.set(pointerId, point);
+        const [c, d] = this.pointers.values();
+        const oldDistance = Math.hypot(a.x - b.x, a.y - b.y);
+        if (!this.ready || oldDistance === 0) {
+            return;
+        }
+        const newDistance = Math.hypot(c.x - d.x, c.y - d.y);
+        const oldCenter = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const newCenter = { x: (c.x + d.x) / 2, y: (c.y + d.y) / 2 };
+        const scale = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.clampScale)((this.transform.scale * newDistance) / oldDistance);
+        const next = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.zoomAt)(this.transform, scale, oldCenter);
+        this.apply({
+            scale,
+            x: next.x + newCenter.x - oldCenter.x,
+            y: next.y + newCenter.y - oldCenter.y,
+        });
+    }
+}
+
+
+
+/***/ }),
+
+/***/ "./src/ts/imageViewer/ImageViewerToolbar.ts":
+/*!**************************************************!*\
+  !*** ./src/ts/imageViewer/ImageViewerToolbar.ts ***!
+  \**************************************************/
+/***/ ((__unused_webpack_module, __webpack_exports__, __webpack_require__) => {
+
+"use strict";
+__webpack_require__.r(__webpack_exports__);
+/* harmony export */ __webpack_require__.d(__webpack_exports__, {
+/* harmony export */   ImageViewerToolbar: () => (/* binding */ ImageViewerToolbar)
+/* harmony export */ });
+/* harmony import */ var _Bookmark__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../Bookmark */ "./src/ts/Bookmark.ts");
+/* harmony import */ var _BookmarkPanel__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ../BookmarkPanel */ "./src/ts/BookmarkPanel.ts");
+/* harmony import */ var _Colors__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../Colors */ "./src/ts/Colors.ts");
+/* harmony import */ var _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../CopyWorkInfo */ "./src/ts/CopyWorkInfo.ts");
+/* harmony import */ var _download_DownloadOnClickBookmark__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../download/DownloadOnClickBookmark */ "./src/ts/download/DownloadOnClickBookmark.ts");
+/* harmony import */ var _EVT__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../EVT */ "./src/ts/EVT.ts");
+/* harmony import */ var _Language__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../Language */ "./src/ts/Language.ts");
+/* harmony import */ var _LikeWork__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../LikeWork */ "./src/ts/LikeWork.ts");
+/* harmony import */ var _MsgBox__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../MsgBox */ "./src/ts/MsgBox.ts");
+/* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_9__ = __webpack_require__(/*! ../setting/Settings */ "./src/ts/setting/Settings.ts");
+/* harmony import */ var _Toast__WEBPACK_IMPORTED_MODULE_10__ = __webpack_require__(/*! ../Toast */ "./src/ts/Toast.ts");
+
+
+
+
+
+
+
+
+
+
+
+/** 图片查看器底部的功能按钮 */
+class ImageViewerToolbar {
+    constructor(options) {
+        this.options = options;
+        this.workId = options.workData.body.id;
+        this.createButtons();
+    }
+    options;
+    workId;
+    originalSizeBtn;
+    likeBtn;
+    bookmarkBtn;
+    createButtons() {
+        const { workData } = this.options;
+        this.originalSizeBtn = this.addButton('imageViewer1To1Btn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_原始尺寸') + ' (F)', '1:1', () => this.options.toggleOriginalSize());
+        const infoBtn = this.addButton('imageViewerDetailInfoBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_查看作品信息'), this.icon('info'), () => _EVT__WEBPACK_IMPORTED_MODULE_5__.EVT.fire('toggleImageViewerDetailInfo', {
+            anchor: infoBtn,
+            workData,
+        }));
+        this.addButton('imageViewerCopyWorkLinkBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_复制作品链接') + ' (L)', this.icon('link'), () => this.copyLink());
+        this.addButton('imageViewerCopyBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_复制摘要数据'), this.icon('copy'), () => this.copyWorkInfo());
+        this.likeBtn = this.addButton('imageViewerLikeBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_点赞'), this.icon('like-line'), () => this.like());
+        this.likeBtn.classList.toggle('liked', !!workData.body.likeData);
+        this.bookmarkBtn = this.addButton('imageViewerBookmarkBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_收藏') + ' (B)', '✩', 
+        // 通过点击按钮收藏时，确认之后同时下载这个作品
+        () => this.addBookmark(() => _download_DownloadOnClickBookmark__WEBPACK_IMPORTED_MODULE_4__.downloadOnClickBookmark.send(this.workId)));
+        this.bookmarkBtn.classList.toggle('bookmarked', workData.body.bookmarkData !== null);
+        this.addButton('imageViewerDownloadCurrentImageBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_下载这张图片') + ' (C)', '↓', () => this.downloadCurrent());
+        this.addButton('imageViewerDownloadBtn', _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_下载这个作品') + ' (D)', '↓↓↓', () => this.downloadWork());
+    }
+    icon(name) {
+        return `<svg class="icon" aria-hidden="true"><use xlink:href="#${name}"></use></svg>`;
+    }
+    addButton(id, title, content, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.id = id;
+        button.title = title;
+        button.innerHTML = content;
+        button.addEventListener('click', onClick);
+        this.options.element.append(button);
+        return button;
+    }
+    /** 让 1:1 按钮显示当前是否处于 1:1 模式 */
+    setOriginalSizeActive(active) {
+        this.originalSizeBtn.classList.toggle('active', active);
+    }
+    /** 下载当前查看的图片 */
+    downloadCurrent() {
+        this.download(this.options.getIndex());
+    }
+    /** 下载这个作品 */
+    downloadWork() {
+        this.download();
+    }
+    /** 下载作品。传入 index 时只下载这一张图片 */
+    download(index) {
+        _EVT__WEBPACK_IMPORTED_MODULE_5__.EVT.fire('crawlIdList', [
+            {
+                id: this.workId,
+                type: 'illusts',
+                downloadIndexes: index !== undefined && this.options.workData.body.pageCount > 1
+                    ? [index]
+                    : undefined,
+            },
+        ]);
+    }
+    copyLink() {
+        navigator.clipboard.writeText(`https://www.pixiv.net/artworks/${this.workId}`);
+        _Toast__WEBPACK_IMPORTED_MODULE_10__.toast.success(_Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_已复制作品链接'));
+    }
+    copyWorkInfo() {
+        _CopyWorkInfo__WEBPACK_IMPORTED_MODULE_3__.copyWorkInfo.receive({ id: this.workId, type: 'illusts' }, this.options.getIndex());
+    }
+    async like() {
+        const liked = await _LikeWork__WEBPACK_IMPORTED_MODULE_7__.likeWork.like(this.workId, 'illusts');
+        if (liked) {
+            this.likeBtn.classList.add('liked');
+        }
+    }
+    /** 收藏这个作品
+     *
+     * @param onConfirmed 用户确认收藏之后（没有显示收藏面板时，就是开始收藏之前）调用。
+     * 此时还没有发送收藏请求；用户取消了收藏面板时不会调用它。
+     */
+    async addBookmark(onConfirmed) {
+        const { workData } = this.options;
+        // 按照“是否添加标签”设置来决定使用原始标签还是翻译后的标签
+        let tags = _Bookmark__WEBPACK_IMPORTED_MODULE_0__.bookmark.getTagsBySetting(workData);
+        let restrict = undefined;
+        // 是否添加标签。不指定时使用“是否添加标签”设置的值
+        let needAddTag = undefined;
+        // 启用了收藏面板时，先显示面板，等用户在面板上确认之后再收藏
+        if (_setting_Settings__WEBPACK_IMPORTED_MODULE_9__.settings.showBookmarkPanel) {
+            const option = await _BookmarkPanel__WEBPACK_IMPORTED_MODULE_1__.bookmarkPanel.show(this.workId, 'illusts', workData);
+            if (!option) {
+                return;
+            }
+            tags = option.tags;
+            restrict = option.restrict;
+            needAddTag = true;
+        }
+        onConfirmed?.();
+        _Toast__WEBPACK_IMPORTED_MODULE_10__.toast.show(_Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_收藏'), {
+            bgColor: _Colors__WEBPACK_IMPORTED_MODULE_2__.Colors.bgBlue,
+        });
+        const status = await _Bookmark__WEBPACK_IMPORTED_MODULE_0__.bookmark.add(this.workId, 'illusts', tags, needAddTag, restrict);
+        if (status === 200) {
+            _Toast__WEBPACK_IMPORTED_MODULE_10__.toast.success(_Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_已收藏'));
+            this.bookmarkBtn.classList.add('bookmarked');
+        }
+        else {
+            const msg = _Language__WEBPACK_IMPORTED_MODULE_6__.lang.transl('_添加收藏失败');
+            _MsgBox__WEBPACK_IMPORTED_MODULE_8__.msgBox.error(msg);
+            _Toast__WEBPACK_IMPORTED_MODULE_10__.toast.error(msg);
+        }
+    }
+}
+
+
+
+/***/ }),
+
 /***/ "./src/ts/langText.ts":
 /*!****************************!*\
   !*** ./src/ts/langText.ts ***!
@@ -44538,7 +44682,7 @@ Note: This clears the downloader's download record, not the browser's download h
 - 当鼠标滚轮在图片外滚动时，会切换图片。<br>
 <br>
 另外，图片查看器底部还有一些功能按键，它们也有对应的快捷键：<br>
-<span class="blue">F</span>(ull) 切换显示比例：100% 或自适应缩放<br>
+<span class="blue">F</span>(ull) 或双击图片：切换显示比例，100% 或自适应缩放<br>
 <span class="blue">L</span>(ink) 复制作品链接<br>
 <span class="blue">B</span>(ookmark) 快速收藏当前作品<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 复制当前查看的图片和作品信息（你可以修改这个快捷键）<br>
@@ -44555,7 +44699,7 @@ Note: This clears the downloader's download record, not the browser's download h
 - 當滑鼠滾輪在圖片外滾動時，會切換圖片。<br>
 <br>
 另外，圖片檢視器底部還有一些功能按鍵，它們也有對應的快捷鍵：<br>
-<span class="blue">F</span>(ull) 切換顯示比例：100% 或自動縮放<br>
+<span class="blue">F</span>(ull) 或雙擊圖片：切換顯示比例，100% 或自動縮放<br>
 <span class="blue">L</span>(ink) 複製作品連結<br>
 <span class="blue">B</span>(ookmark) 快速收藏當前作品<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 複製當前查看的圖片和作品資訊（你可以修改這個快捷鍵）<br>
@@ -44572,7 +44716,7 @@ You can also use the mouse wheel to switch images or control zoom, depending on 
 - When the mouse wheel scrolls outside the image, the image switches.<br>
 <br>
 In addition, there are some function buttons at the bottom of the image viewer, each with its own hotkey:<br>
-<span class="blue">F</span>(ull) Toggle display scale: 100% or fit-to-screen<br>
+<span class="blue">F</span>(ull) or double-click the image: Toggle display scale, 100% or fit-to-screen<br>
 <span class="blue">L</span>(ink) Copy the work link<br>
 <span class="blue">B</span>(ookmark) Quickly bookmark the current work<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) Copy the currently viewed image and work info (you can modify this hotkey)<br>
@@ -44589,7 +44733,7 @@ In addition, there are some function buttons at the bottom of the image viewer, 
 - マウスホイールが画像の外でスクロールされたときは、画像が切り替わります。<br>
 <br>
 また、画像ビューアの下部にはいくつかの機能ボタンがあり、それぞれに対応するショートカットキーがあります：<br>
-<span class="blue">F</span>(ull) 表示倍率の切り替え：100% または画面に合わせて拡大<br>
+<span class="blue">F</span>(ull) または画像をダブルクリック：表示倍率の切り替え、100% または画面に合わせて拡大<br>
 <span class="blue">L</span>(ink) 作品のリンクをコピー<br>
 <span class="blue">B</span>(ookmark) 現在の作品をすばやくブックマーク<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 現在表示している画像と作品情報をコピー（このショートカットは変更可能）<br>
@@ -44606,7 +44750,7 @@ In addition, there are some function buttons at the bottom of the image viewer, 
 - 마우스 휠이 이미지 밖에서 스크롤되면 이미지가 전환됩니다.<br>
 <br>
 또한 이미지 뷰어 하단에는 몇 가지 기능 버튼이 있으며, 각각 해당하는 단축키가 있습니다：<br>
-<span class="blue">F</span>(ull) 표시 비율 전환：100% 또는 화면 맞춤<br>
+<span class="blue">F</span>(ull) 또는 이미지를 더블클릭：표시 비율 전환, 100% 또는 화면 맞춤<br>
 <span class="blue">L</span>(ink) 작품 링크 복사<br>
 <span class="blue">B</span>(ookmark) 현재 작품 빠른 북마크<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 현재 보고 있는 이미지와 작품 정보 복사(이 단축키는 수정할 수 있음)<br>
@@ -44623,7 +44767,7 @@ In addition, there are some function buttons at the bottom of the image viewer, 
 - Когда колесо мыши прокручивается вне изображения, происходит переключение изображений.<br>
 <br>
 Кроме того, в нижней части просмотрщика изображений есть несколько функциональных кнопок, у каждой из которых есть свой ярлык:<br>
-<span class="blue">F</span>(ull) Переключить масштаб отображения: 100% или вписать в экран<br>
+<span class="blue">F</span>(ull) или двойной щелчок по изображению: переключить масштаб отображения, 100% или вписать в экран<br>
 <span class="blue">L</span>(ink) Копировать ссылку на работу<br>
 <span class="blue">B</span>(ookmark) Быстро добавить текущую работу в закладки<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) Копировать текущее изображение и информацию о работе (этот ярлык можно изменить)<br>
@@ -53668,9 +53812,6 @@ Using the example above, when generating file names, the downloader will replace
     _第三方库说明: [
         `本项目使用了这些开源 JavaScript 库：<br>
   <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  用于显示图片查看器<br>
-  <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   用于把动图转换为 WebM 视频<br>
   <br>
@@ -53697,9 +53838,6 @@ Using the example above, when generating file names, the downloader will replace
   <br>
   另外，当前设置面板的布局和样式受 <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> 启发。`,
         `本專案使用了這些開源 JavaScript 函式庫：<br>
-  <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  用於顯示圖片檢視器<br>
   <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   用於把動圖轉換為 WebM 影片<br>
@@ -53728,9 +53866,6 @@ Using the example above, when generating file names, the downloader will replace
   另外，目前設定面板的版面配置和樣式受到 <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> 啟發。`,
         `This project uses these open-source JavaScript libraries:<br>
   <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  Used to display the image viewer<br>
-  <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Used to convert Ugoira into WebM videos<br>
   <br>
@@ -53757,9 +53892,6 @@ Using the example above, when generating file names, the downloader will replace
   <br>
   In addition, the layout and style of the current settings panel were inspired by <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a>.`,
         `このプロジェクトでは、以下のオープンソース JavaScript ライブラリを使用しています。<br>
-  <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  画像ビューアーの表示に使用<br>
   <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Ugoira を WebM 動画に変換するために使用<br>
@@ -53788,9 +53920,6 @@ Using the example above, when generating file names, the downloader will replace
   また、現在の設定パネルのレイアウトとスタイルは <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> に着想を得ています。`,
         `이 프로젝트는 다음 오픈소스 JavaScript 라이브러리를 사용합니다:<br>
   <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  이미지 뷰어를 표시하는 데 사용<br>
-  <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Ugoira를 WebM 비디오로 변환하는 데 사용<br>
   <br>
@@ -53817,9 +53946,6 @@ Using the example above, when generating file names, the downloader will replace
   <br>
   그리고 현재 설정 패널의 레이아웃과 스타일은 <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> 에서 영감을 받았습니다。`,
         `В этом проекте используются следующие JavaScript-библиотеки с открытым исходным кодом:<br>
-  <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  Используется для отображения просмотрщика изображений<br>
   <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Используется для преобразования Ugoira в видео WebM<br>
@@ -57141,7 +57267,7 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony import */ var _PageType__WEBPACK_IMPORTED_MODULE_2__ = __webpack_require__(/*! ../PageType */ "./src/ts/PageType.ts");
 /* harmony import */ var _setting_Settings__WEBPACK_IMPORTED_MODULE_3__ = __webpack_require__(/*! ../setting/Settings */ "./src/ts/setting/Settings.ts");
 /* harmony import */ var _EVT__WEBPACK_IMPORTED_MODULE_4__ = __webpack_require__(/*! ../EVT */ "./src/ts/EVT.ts");
-/* harmony import */ var _ImageViewer__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../ImageViewer */ "./src/ts/ImageViewer.ts");
+/* harmony import */ var _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_5__ = __webpack_require__(/*! ../imageViewer/ImageViewer */ "./src/ts/imageViewer/ImageViewer.ts");
 /* harmony import */ var _Config__WEBPACK_IMPORTED_MODULE_6__ = __webpack_require__(/*! ../Config */ "./src/ts/Config.ts");
 /* harmony import */ var _store_CacheWorkData__WEBPACK_IMPORTED_MODULE_7__ = __webpack_require__(/*! ../store/CacheWorkData */ "./src/ts/store/CacheWorkData.ts");
 /* harmony import */ var _store_States__WEBPACK_IMPORTED_MODULE_8__ = __webpack_require__(/*! ../store/States */ "./src/ts/store/States.ts");
@@ -57250,13 +57376,7 @@ class DisplayThumbnailListOnMultiImageWorkPage {
                 const index = Number.parseInt(li.dataset.index);
                 // 点击时打开图片查看器
                 img.addEventListener('click', (ev) => {
-                    new _ImageViewer__WEBPACK_IMPORTED_MODULE_5__.ImageViewer({
-                        workId: id,
-                        initialViewIndex: index,
-                        imageSize: _setting_Settings__WEBPACK_IMPORTED_MODULE_3__.settings.magnifierSize,
-                        autoStart: true,
-                        showLoading: true,
-                    });
+                    _imageViewer_ImageViewer__WEBPACK_IMPORTED_MODULE_5__.imageViewer.open(id, index);
                 });
                 // 鼠标经过时把当前的 index 记录到 states 里，以便当用户预览这张图片或显示其大图时，能正确显示为这张图片
                 img.addEventListener('mouseover', (ev) => {
@@ -62365,38 +62485,6 @@ class OptionConfigs {
         },
         // 下载
         {
-            no: 52,
-            nameKey: '_抓取完成后自动开始下载',
-            name: '',
-            categoryLevel1: 'download',
-            categoryLevel2: 'behavior',
-            pinned: false,
-            searchWordKeys: [],
-            searchWords: [],
-        },
-        {
-            no: 51,
-            nameKey: '_同时下载多少个文件',
-            name: '',
-            categoryLevel1: 'download',
-            categoryLevel2: 'behavior',
-            pinned: false,
-            hideOnPixivision: true,
-            searchWordKeys: ['_并发', '_下载线程数量'],
-            searchWords: [],
-        },
-        {
-            no: 53,
-            nameKey: '_下载之后自动收藏作品',
-            name: '',
-            categoryLevel1: 'download',
-            categoryLevel2: 'behavior',
-            pinned: false,
-            hideOnPixivision: true,
-            searchWordKeys: ['_书签'],
-            searchWords: [],
-        },
-        {
             no: 55,
             nameKey: '_点击点赞按钮时下载作品',
             name: '',
@@ -62419,6 +62507,27 @@ class OptionConfigs {
             searchWords: [],
         },
         {
+            no: 52,
+            nameKey: '_抓取完成后自动开始下载',
+            name: '',
+            categoryLevel1: 'download',
+            categoryLevel2: 'behavior',
+            pinned: false,
+            searchWordKeys: [],
+            searchWords: [],
+        },
+        {
+            no: 51,
+            nameKey: '_同时下载多少个文件',
+            name: '',
+            categoryLevel1: 'download',
+            categoryLevel2: 'behavior',
+            pinned: false,
+            hideOnPixivision: true,
+            searchWordKeys: ['_并发', '_下载线程数量'],
+            searchWords: [],
+        },
+        {
             no: 56,
             nameKey: '_下载间隔',
             name: '',
@@ -62427,6 +62536,17 @@ class OptionConfigs {
             pinned: false,
             hideOnPixivision: true,
             searchWordKeys: [],
+            searchWords: [],
+        },
+        {
+            no: 53,
+            nameKey: '_下载之后自动收藏作品',
+            name: '',
+            categoryLevel1: 'download',
+            categoryLevel2: 'behavior',
+            pinned: false,
+            hideOnPixivision: true,
+            searchWordKeys: ['_书签'],
             searchWords: [],
         },
         {

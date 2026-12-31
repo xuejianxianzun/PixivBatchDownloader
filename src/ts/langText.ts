@@ -4525,7 +4525,7 @@ Note: This clears the downloader's download record, not the browser's download h
 - 当鼠标滚轮在图片外滚动时，会切换图片。<br>
 <br>
 另外，图片查看器底部还有一些功能按键，它们也有对应的快捷键：<br>
-<span class="blue">F</span>(ull) 切换显示比例：100% 或自适应缩放<br>
+<span class="blue">F</span>(ull) 或双击图片：切换显示比例，100% 或自适应缩放<br>
 <span class="blue">L</span>(ink) 复制作品链接<br>
 <span class="blue">B</span>(ookmark) 快速收藏当前作品<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 复制当前查看的图片和作品信息（你可以修改这个快捷键）<br>
@@ -4542,7 +4542,7 @@ Note: This clears the downloader's download record, not the browser's download h
 - 當滑鼠滾輪在圖片外滾動時，會切換圖片。<br>
 <br>
 另外，圖片檢視器底部還有一些功能按鍵，它們也有對應的快捷鍵：<br>
-<span class="blue">F</span>(ull) 切換顯示比例：100% 或自動縮放<br>
+<span class="blue">F</span>(ull) 或雙擊圖片：切換顯示比例，100% 或自動縮放<br>
 <span class="blue">L</span>(ink) 複製作品連結<br>
 <span class="blue">B</span>(ookmark) 快速收藏當前作品<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 複製當前查看的圖片和作品資訊（你可以修改這個快捷鍵）<br>
@@ -4559,7 +4559,7 @@ You can also use the mouse wheel to switch images or control zoom, depending on 
 - When the mouse wheel scrolls outside the image, the image switches.<br>
 <br>
 In addition, there are some function buttons at the bottom of the image viewer, each with its own hotkey:<br>
-<span class="blue">F</span>(ull) Toggle display scale: 100% or fit-to-screen<br>
+<span class="blue">F</span>(ull) or double-click the image: Toggle display scale, 100% or fit-to-screen<br>
 <span class="blue">L</span>(ink) Copy the work link<br>
 <span class="blue">B</span>(ookmark) Quickly bookmark the current work<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) Copy the currently viewed image and work info (you can modify this hotkey)<br>
@@ -4576,7 +4576,7 @@ In addition, there are some function buttons at the bottom of the image viewer, 
 - マウスホイールが画像の外でスクロールされたときは、画像が切り替わります。<br>
 <br>
 また、画像ビューアの下部にはいくつかの機能ボタンがあり、それぞれに対応するショートカットキーがあります：<br>
-<span class="blue">F</span>(ull) 表示倍率の切り替え：100% または画面に合わせて拡大<br>
+<span class="blue">F</span>(ull) または画像をダブルクリック：表示倍率の切り替え、100% または画面に合わせて拡大<br>
 <span class="blue">L</span>(ink) 作品のリンクをコピー<br>
 <span class="blue">B</span>(ookmark) 現在の作品をすばやくブックマーク<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 現在表示している画像と作品情報をコピー（このショートカットは変更可能）<br>
@@ -4593,7 +4593,7 @@ In addition, there are some function buttons at the bottom of the image viewer, 
 - 마우스 휠이 이미지 밖에서 스크롤되면 이미지가 전환됩니다.<br>
 <br>
 또한 이미지 뷰어 하단에는 몇 가지 기능 버튼이 있으며, 각각 해당하는 단축키가 있습니다：<br>
-<span class="blue">F</span>(ull) 표시 비율 전환：100% 또는 화면 맞춤<br>
+<span class="blue">F</span>(ull) 또는 이미지를 더블클릭：표시 비율 전환, 100% 또는 화면 맞춤<br>
 <span class="blue">L</span>(ink) 작품 링크 복사<br>
 <span class="blue">B</span>(ookmark) 현재 작품 빠른 북마크<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) 현재 보고 있는 이미지와 작품 정보 복사(이 단축키는 수정할 수 있음)<br>
@@ -4610,7 +4610,7 @@ In addition, there are some function buttons at the bottom of the image viewer, 
 - Когда колесо мыши прокручивается вне изображения, происходит переключение изображений.<br>
 <br>
 Кроме того, в нижней части просмотрщика изображений есть несколько функциональных кнопок, у каждой из которых есть свой ярлык:<br>
-<span class="blue">F</span>(ull) Переключить масштаб отображения: 100% или вписать в экран<br>
+<span class="blue">F</span>(ull) или двойной щелчок по изображению: переключить масштаб отображения, 100% или вписать в экран<br>
 <span class="blue">L</span>(ink) Копировать ссылку на работу<br>
 <span class="blue">B</span>(ookmark) Быстро добавить текущую работу в закладки<br>
 <span class="blue">Alt</span> + <span class="blue">C</span>(opy) Копировать текущее изображение и информацию о работе (этот ярлык можно изменить)<br>
@@ -13660,9 +13660,6 @@ Using the example above, when generating file names, the downloader will replace
   _第三方库说明: [
     `本项目使用了这些开源 JavaScript 库：<br>
   <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  用于显示图片查看器<br>
-  <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   用于把动图转换为 WebM 视频<br>
   <br>
@@ -13689,9 +13686,6 @@ Using the example above, when generating file names, the downloader will replace
   <br>
   另外，当前设置面板的布局和样式受 <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> 启发。`,
     `本專案使用了這些開源 JavaScript 函式庫：<br>
-  <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  用於顯示圖片檢視器<br>
   <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   用於把動圖轉換為 WebM 影片<br>
@@ -13720,9 +13714,6 @@ Using the example above, when generating file names, the downloader will replace
   另外，目前設定面板的版面配置和樣式受到 <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> 啟發。`,
     `This project uses these open-source JavaScript libraries:<br>
   <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  Used to display the image viewer<br>
-  <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Used to convert Ugoira into WebM videos<br>
   <br>
@@ -13749,9 +13740,6 @@ Using the example above, when generating file names, the downloader will replace
   <br>
   In addition, the layout and style of the current settings panel were inspired by <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a>.`,
     `このプロジェクトでは、以下のオープンソース JavaScript ライブラリを使用しています。<br>
-  <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  画像ビューアーの表示に使用<br>
   <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Ugoira を WebM 動画に変換するために使用<br>
@@ -13780,9 +13768,6 @@ Using the example above, when generating file names, the downloader will replace
   また、現在の設定パネルのレイアウトとスタイルは <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> に着想を得ています。`,
     `이 프로젝트는 다음 오픈소스 JavaScript 라이브러리를 사용합니다:<br>
   <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  이미지 뷰어를 표시하는 데 사용<br>
-  <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Ugoira를 WebM 비디오로 변환하는 데 사용<br>
   <br>
@@ -13809,9 +13794,6 @@ Using the example above, when generating file names, the downloader will replace
   <br>
   그리고 현재 설정 패널의 레이아웃과 스타일은 <a href="https://github.com/clash-verge-rev/clash-verge-rev" target="_blank">Clash Verge</a> 에서 영감을 받았습니다。`,
     `В этом проекте используются следующие JavaScript-библиотеки с открытым исходным кодом:<br>
-  <br>
-  <a href="https://github.com/fengyuanchen/viewerjs" target="_blank">Viewer.js</a><br>
-  Используется для отображения просмотрщика изображений<br>
   <br>
   <a href="https://github.com/antimatter15/whammy" target="_blank">Whammy</a><br>
   Используется для преобразования Ugoira в видео WebM<br>

@@ -1,6 +1,7 @@
 import { EVT } from './EVT'
 import { settings } from './setting/Settings'
 import { HotkeyCommand } from './setting/Settings'
+import { imageViewer } from './imageViewer/ImageViewer'
 
 // 录制快捷键期间，临时暂停派发已注册的快捷键命令，避免录入的按键误触发既有动作
 let recording = false
@@ -67,6 +68,11 @@ class HotkeyListener {
           ) {
             return
           }
+        }
+
+        // 图片查看器打开时，它使用的按键不再触发全局快捷键（例如 L 不会同时切换日志区域）
+        if (imageViewer.ownsKey(ev)) {
+          return
         }
 
         const sig = this.signature({

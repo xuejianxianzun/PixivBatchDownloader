@@ -1,134 +1,253 @@
-.viewer-backdrop {
-  background: rgba(0, 0, 0, 0.8) !important;
+// 图片查看器（src/ts/imageViewer/）
 
-  // 图片名称和分辨率
-  .viewer-title {
-    color: #ddd;
-    font-size: 13px;
-    height: 16px;
-    line-height: 16px;
-    padding: 4px 10px;
-    border-radius: 20px;
-    background: rgba(0, 0, 0, 0.7);
-  }
-
-  .viewer-canvas {
-    background: rgba(0, 0, 0, 0.8) !important;
-  }
-
-  .viewer-toolbar {
-    .viewer-next,
-    .viewer-prev {
-      background-color: rgba(255, 255, 255, 0.1) !important;
-      border-radius: 50%;
-      cursor: pointer;
-      height: 100px;
-      width: 100px;
-      overflow: hidden;
-      &:hover {
-        background-color: var(--blue-buttons-bg) !important;
-      }
-    }
-
-    .viewer-prev {
-      position: fixed;
-      left: -70px;
-      top: 40%;
-
-      &::before {
-        top: 40px;
-        left: 70px;
-        position: absolute;
-      }
-    }
-
-    .viewer-next {
-      position: fixed;
-      right: -70px;
-      top: 40%;
-
-      &::before {
-        left: 10px;
-        top: 40px;
-        position: absolute;
-      }
-    }
-
-    // 所有按钮（包括下载器添加的按钮）
-    ul > li {
-      width: 32px;
-      height: 32px;
-      line-height: 32px;
-      text-align: center;
-    }
-
-    // 下载器添加的按钮
-    .viewer-add-btn {
-      color: #eee;
-      font-size: 13px;
-      margin: 0 2px;
-      // transition: all .5s;
-
-      &:hover {
-        color: #fff;
-        background-color: var(--blue-buttons-bg);
-      }
-
-      &::marker {
-        content: none;
-      }
-
-      svg {
-        width: 16px;
-        height: 16px;
-      }
-    }
-
-    .bookmarked,
-    .liked {
-      color: var(--beautify-blue);
-    }
-
-    #imageViewerCopyBtn,
-    #imageViewerCopyWorkLinkBtn,
-    #imageViewerLikeBtn,
-    #imageViewerDetailInfoBtn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #imageViewerCopyWorkLinkBtn svg {
-      width: 14px;
-      height: 14px;
-    }
-  }
-
-  .viewer-navbar {
-    background: rgba(0, 0, 0, 0.3);
-
-    .viewer-list {
-      li {
-        width: 50px !important;
-
-        img {
-          width: 50px !important;
-          height: 50px !important;
-          transform: unset !important;
-          object-fit: contain;
-          object-position: center center;
-        }
-      }
-    }
-  }
+body.ppd-imageViewer-open {
+  overflow: hidden !important;
 }
 
-.rotate360 {
-  transform: rotate(360deg);
-}
+.ppd-imageViewer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2015;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.96);
+  font-size: 13px;
+  line-height: normal;
+  user-select: none;
+  touch-action: none;
 
-.theme-dark {
-  &#viewerWarpper {
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
     border: none;
+    border-radius: 50%;
+    color: #eee;
+    background: rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+
+  // 右上角露出四分之一的关闭按钮
+  button.ppd-imageViewer-close {
+    position: absolute;
+    top: -40px;
+    right: -40px;
+    align-items: flex-end;
+    justify-content: flex-start;
+    width: 80px;
+    height: 80px;
+    padding: 0 0 15px 15px;
+    font-size: 20px;
+
+    &:hover {
+      color: #fff;
+      background: var(--blue-buttons-bg);
+    }
+  }
+}
+
+.ppd-imageViewer-stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+
+  img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
+  // 加载动画
+  &.loading::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    box-sizing: content-box;
+    width: 40px;
+    height: 40px;
+    margin: -24px 0 0 -24px;
+    border: 4px solid rgba(255, 255, 255, 0.1);
+    border-left-color: rgba(255, 255, 255, 0.5);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: ppd-imageViewer-spin 1s linear infinite;
+  }
+}
+
+@keyframes ppd-imageViewer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ppd-imageViewer-footer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+// 图片名称和分辨率
+.ppd-imageViewer-title {
+  box-sizing: content-box;
+  max-width: 90%;
+  height: 16px;
+  margin-bottom: 5px;
+  padding: 4px 10px;
+  overflow: hidden;
+  border-radius: 20px;
+  color: #ddd;
+  background: rgba(0, 0, 0, 0.7);
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+
+  &:empty {
+    visibility: hidden;
+  }
+}
+
+.ppd-imageViewer-toolbar {
+  display: flex;
+  margin-bottom: 5px;
+  padding: 3px 0;
+}
+
+.ppd-imageViewer .ppd-imageViewer-toolbar button {
+  width: 32px;
+  height: 32px;
+  margin: 0 2px;
+  font-size: 13px;
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  &.bookmarked,
+  &.liked {
+    color: var(--beautify-blue);
+  }
+
+  // active：处于开启状态的按钮（1:1 模式）
+  &:hover,
+  &.active {
+    color: #fff;
+    background: var(--blue-buttons-bg);
+  }
+
+  // 这个五角星显示的比较小，需要单独加大字号
+  &#imageViewerBookmarkBtn {
+    font-size: 20px;
+  }
+
+  &#imageViewerCopyWorkLinkBtn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  // 上一张、下一张按钮显示在屏幕两侧，只露出一部分
+  &.ppd-imageViewer-prev,
+  &.ppd-imageViewer-next {
+    position: fixed;
+    top: 40%;
+    width: 100px;
+    height: 100px;
+    margin: 0;
+    background: rgba(255, 255, 255, 0.1);
+
+    svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    &:hover {
+      background: var(--blue-buttons-bg);
+    }
+  }
+
+  &.ppd-imageViewer-prev {
+    left: -70px;
+    justify-content: flex-end;
+    padding-right: 5px;
+
+    svg {
+      transform: rotate(-90deg);
+    }
+  }
+
+  &.ppd-imageViewer-next {
+    right: -70px;
+    justify-content: flex-start;
+    padding-left: 5px;
+
+    svg {
+      transform: rotate(90deg);
+    }
+  }
+}
+
+.ppd-imageViewer-thumbnails {
+  align-self: stretch;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.3);
+
+  ul {
+    position: relative;
+    display: flex;
+    gap: 1px;
+    width: max-content;
+    margin: 0;
+    padding: 1px 0;
+    list-style: none;
+  }
+
+  li {
+    flex: none;
+    width: 50px;
+    height: 50px;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0.5;
+    transition: opacity 0.15s;
+
+    &:hover {
+      opacity: 0.75;
+    }
+
+    &.active {
+      opacity: 1;
+    }
+  }
+
+  img {
+    display: block;
+    width: 50px;
+    height: 50px;
+    object-fit: contain;
   }
 }

@@ -1,7 +1,6 @@
 import { EVT } from '../EVT'
-import { settings } from '../setting/Settings'
 import { artworkThumbnail } from '../ArtworkThumbnail'
-import { ImageViewer } from '../ImageViewer'
+import { imageViewer } from '../imageViewer/ImageViewer'
 import { IDData } from '../store/StoreType'
 import { copyWorkInfo } from '../CopyWorkInfo'
 import { likeWork } from '../LikeWork'
@@ -44,12 +43,7 @@ class ButtonsOnArtworkThumbOnPC extends ButtonsOnThumbOnPC {
     }
 
     if (config.name === 'zoomBtnOnThumb') {
-      new ImageViewer({
-        workId: this.currentId,
-        imageSize: settings.magnifierSize,
-        autoStart: true,
-        showLoading: true,
-      })
+      imageViewer.open(this.currentId)
     } else if (config.name === 'copyBtnOnThumb') {
       copyWorkInfo.receive(idData, index)
     } else if (config.name === 'bookmarkBtnOnThumb') {

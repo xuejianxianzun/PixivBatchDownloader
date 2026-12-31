@@ -26,7 +26,7 @@
 | 5000 | `.centerWrap`（设置面板） | `src/ts/setting/SettingsPanel*.ts` | `src/style/settingsPanel.less:154` | |
 | 3001 | `.xzBookmarkPanel`（收藏面板） | `src/ts/BookmarkPanel.ts` | `src/style/bookmarkPanel.less:17` | 不能 ≥ 9999（msgBox）；要 > 2015（图片查看器） |
 | 3000 | `.xzBookmarkPanelMask`（收藏面板的遮罩层） | `src/ts/BookmarkPanel.ts` | `src/style/bookmarkPanel.less:9` | |
-| 2015 | 图片查看器的容器 | `src/ts/ImageViewer.ts`（viewerjs） | `src/static/lib/viewer.min.js:67` `zIndex: 2015` | ⚠️ 写死在库里，不在样式或 ts 代码里；另一个 `zIndexInline: 0` 是内联查看器 |
+| 2015 | `.ppd-imageViewer`（图片查看器的容器） | `src/ts/imageViewer/ImageViewer.ts` | `src/style/imageViewer.less:13` | |
 | 1002 | `.namingRuleList`（设置面板里的命名规则列表） | `src/ts/setting/SaveNamingRule.ts` | `src/style/settingsPanel.less:1369` | |
 | 1001 | `#rightButtonContainer`（比赛页面里的右侧按钮） | `src/ts/RightButtonManager.ts` | `src/style/log.less:92` | 比赛页面顶部有固定横幅，需要提高 |
 | 1001 | `.ppdMarqueeRect`（框选的矩形） | `src/ts/WorkSelectionMarquee.ts` | `src/style/marquee.less:15` | |
@@ -50,7 +50,6 @@
 | 1 | `.topbar`（搜索结果预览卡片的顶栏） | `src/ts/crawlArtworkPage/SearchResultPreview.ts` | `src/style/search.less:192` | |
 | 1 | 缩略图本身（PC 端，为显示边框而加的定位） | `src/ts/WorkThumbnail.ts:347` | 代码里生成的样式 | 只为创建层叠上下文 |
 | 1 | 已下载作品的边框容器 | `src/ts/ShowBorderOnDownloadedWorks.ts:208` | 代码里生成的样式 | 书签页面里降为 0（见下一行） |
-| 1 | `.viewer-loading:after`（图片查看器的加载动画） | viewerjs 库内部 | `src/static/style/viewer.min.css:370` | |
 | 0 | `.logArea` / `.logWrap`（日志区域） | `src/ts/Log.ts` | `src/style/log.less:8`、`:24` | 比赛页面里提高到 1000 |
 | 0 | `.searchImgAreaContent`（搜索结果预览卡片的图片区域） | `src/ts/crawlArtworkPage/SearchResultPreview.ts` | `src/style/search.less:180` | |
 | 0 | 缩略图的 `::after`（边框伪元素） | `src/ts/WorkThumbnail.ts:361` | 代码里生成的样式 | 注释：层级需要大于 -1，否则容易被图片遮挡 |
@@ -71,7 +70,7 @@
    只在缩略图原本是 `static` 时才给它加 `position: relative` + `z-index: 0`。
    ⚠️ 不能用 `z-index: 1`：那会盖住 Pixiv 自己的收藏按钮（它是缩略图**外面**的兄弟元素，自身 `z-index` 为 `auto`）。
    用 `0` 既能创建层叠上下文、把按钮限制在缩略图内部，又不会遮挡收藏按钮。
-3. **图片查看器的 2015 来自库本身**：`src/static/lib/viewer.min.js` 里 `zIndex: 2015`（容器）、`zIndexInline: 0`（内联查看器）。
+3. **图片查看器的 2015**（`src/style/imageViewer.less`）：沿用了以前使用的 viewerjs 库的默认值。
    收藏面板的层级（3001）就是按「要大于 2015、小于 msgBox 9999」定的。
 4. 需要修改层级时，建议同时检查这几条依赖关系：
    `msgBox 9999` > `设置面板 5000` > `收藏面板 3001` > `图片查看器 2015` > `缩略图上的按钮 19` > `缩略图 1/0`。
