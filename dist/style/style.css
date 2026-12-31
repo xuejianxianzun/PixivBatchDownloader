@@ -3597,6 +3597,11 @@ iframe[name='expandedFooter'] {
   height: 0 !important;
   opacity: 0 !important;
 }
+div.h-64 + div:has(+ .__top_side_menu_body):empty,
+div.h-64 + div:has(+ .__top_side_menu_body):has(> div:only-child:empty),
+div.h-64 + div:has(+ .__top_side_menu_body):has(iframe[data-uid], iframe[name='header'], div[id^='adsdk']) {
+  display: none !important;
+}
 .viewer-backdrop {
   background: rgba(0, 0, 0, 0.8) !important;
 }

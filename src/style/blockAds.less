@@ -27,3 +27,13 @@ iframe[name='expandedFooter'] {
   height: 0 !important;
   opacity: 0 !important;
 }
+
+// 隐藏位于 64px 顶栏和页面主体之间的顶部广告位容器
+// 仅在容器为空、仅含空占位 div，或包含广告元素时隐藏，避免误伤正常公告栏
+div.h-64 + div:has(+ .__top_side_menu_body) {
+  &:empty,
+  &:has(> div:only-child:empty),
+  &:has(iframe[data-uid], iframe[name='header'], div[id^='adsdk']) {
+    display: none !important;
+  }
+}
