@@ -10044,6 +10044,10 @@ class PreviewUgoira {
     prevSize = 'regular';
     /**要使用的动图压缩包的 URL */
     zipURL;
+    /** 确定了要使用的 zip 压缩包 URL 时调用。需要在实例化之后立即赋值 */
+    onZipURL;
+    /** 每显示一帧时调用，progress 是播放进度（0 ~ 1）。需要在实例化之后立即赋值 */
+    onProgress;
     /**完整的 zip 文件的字节数 */
     zipLength = 0;
     /** 用固定的字节数分割出多个文件片段 */
@@ -10068,6 +10072,7 @@ class PreviewUgoira {
     img;
     wrapWidth = 0;
     wrapHeight = 0;
+    /** 播放动画的画布。开始播放时才会添加到 canvasWrap 里 */
     canvas = document.createElement('canvas');
     canvasCon = this.canvas.getContext('2d');
     canvasIsAppend = false;
@@ -10098,6 +10103,7 @@ class PreviewUgoira {
             console.warn(msg);
             return;
         }
+        this.totalTime = this.meta.frames.reduce((sum, { delay }) => sum + delay, 0);
         // 设置要使用的 URL
         if (this.prevSize === 'regular') {
             this.zipURL = this.meta.src;
@@ -10105,6 +10111,7 @@ class PreviewUgoira {
         else {
             this.zipURL = this.meta.originalSrc;
         }
+        this.onZipURL?.(this.zipURL);
         // 获取动图体积
         this.zipLength = await this.getFileLength();
         if (this.destroyed) {
@@ -10136,10 +10143,11 @@ class PreviewUgoira {
                 // 但是当预览作品的尺寸为“普通”时，动图的尺寸可能比 wrap 的尺寸小
                 // 因为 wrap 显示的普通尺寸是 1200px，但是动图的普通尺寸是 600px
                 // 所以我直接让画布使用 wrap 的尺寸了。如果动图比 wrap 小，就会放大到 wrap 的尺寸
+                // 如果 wrap 没有指定尺寸（例如图片查看器），则为 0，在绘制第一帧时使用动图的原始尺寸
                 this.width =
-                    this.wrapWidth || Number.parseInt(this.canvasWrap.style.width);
+                    this.wrapWidth || Number.parseInt(this.canvasWrap.style.width) || 0;
                 this.height =
-                    this.wrapHeight || Number.parseInt(this.canvasWrap.style.height);
+                    this.wrapHeight || Number.parseInt(this.canvasWrap.style.height) || 0;
             }
             // 检查是否应该开始播放动画
             // 如果动画的图片总量达到了 30 帧，则等到至少加载了 10 帧之后再开始播放
@@ -10284,6 +10292,10 @@ class PreviewUgoira {
     playDelay = 0;
     lastPlayTime = 0;
     animationID = 0;
+    /** 整个动图的总时长 */
+    totalTime = 0;
+    /** 本轮播放到当前帧为止的时长 */
+    playedTime = 0;
     play = (timestamp) => {
         if (this.destroyed) {
             return;
@@ -10298,6 +10310,9 @@ class PreviewUgoira {
             if (!img.complete) {
                 return (this.animationID = window.requestAnimationFrame(this.play));
             }
+            if (this.width === 0) {
+                this.setSize(img.naturalWidth, img.naturalHeight);
+            }
             this.canvasCon.drawImage(img, 0, 0, this.width, this.height);
             // 绘制出第一张图片之后，才能显示 canvas 并隐藏之前的 img
             // 如果过早的隐藏 img 并显示 canvas，会导致闪烁（因为 img 先隐藏，此时 canvas 还没有绘制图像）
@@ -10306,6 +10321,10 @@ class PreviewUgoira {
                 this.img.style.display = 'none';
             }
             this.playDelay = this.jpgFileList[this.playIndex].delay;
+            // 总时长来自 meta 数据，所以边加载边播放时，得到的也是相对于整个动图的进度
+            this.playedTime =
+                (this.playIndex === 0 ? 0 : this.playedTime) + this.playDelay;
+            this.onProgress?.(this.playedTime / this.totalTime);
             this.playIndex++;
             if (this.playIndex > this.jpgFileList.length - 1) {
                 this.playIndex = 0;
@@ -39477,7 +39496,10 @@ class ImageViewer {
       <svg class="icon" aria-hidden="true"><use xlink:href="#close"></use></svg>
     </button>
     <div class="ppd-imageViewer-footer">
-      <div class="ppd-imageViewer-title"></div>
+      <div class="ppd-imageViewer-title-row">
+        <div class="ppd-imageViewer-title"></div>
+        <div class="ppd-imageViewer-progress" hidden></div>
+      </div>
       <div class="ppd-imageViewer-toolbar">
         <button type="button" class="ppd-imageViewer-prev">
           <svg class="icon" aria-hidden="true"><use xlink:href="#arrow-up-2"></use></svg>
@@ -39490,6 +39512,7 @@ class ImageViewer {
     </div>`;
         const find = (name) => root.querySelector(`.ppd-imageViewer-${name}`);
         const footer = find('footer');
+        const progress = find('progress');
         const toolbarElement = find('toolbar');
         const thumbnails = root.querySelector('.ppd-imageViewer-thumbnails ul');
         const firstURL = body.urls[_setting_Settings__WEBPACK_IMPORTED_MODULE_5__.settings.magnifierSize] || body.urls.original;
@@ -39509,7 +39532,20 @@ class ImageViewer {
             footer,
             canSwipe: body.pageCount > 1,
             signal,
-            onSize: ({ width, height }) => this.showTitle(workData, width, height),
+            onSize: (size) => {
+                this.showTitle(workData, this.view.urls[this.view.index], size);
+                // 动图：先用静态的第一帧完成布局，再在它的位置播放动画
+                if (body.illustType === 2) {
+                    stage.playUgoira(body.id, _setting_Settings__WEBPACK_IMPORTED_MODULE_5__.settings.magnifierSize, {
+                        // 标题里的文件名改为实际播放的 zip 文件名
+                        onZipURL: (url) => this.showTitle(workData, url, size),
+                        onProgress: (value) => {
+                            progress.hidden = false;
+                            progress.style.setProperty('--ppd-progress', value.toString());
+                        },
+                    });
+                }
+            },
             onLoad: () => this.preload(),
             onClickBlank: () => this.close(),
             onSwipe: (step) => this.show(this.view.index + step),
@@ -39611,13 +39647,14 @@ class ImageViewer {
         const offset = view.root.clientWidth / 2 - active.offsetLeft - active.offsetWidth / 2;
         view.thumbnails.style.transform = `translateX(${offset}px)`;
     }
-    showTitle(workData, width, height) {
-        const view = this.view;
+    /** 在标题里显示上传日期、文件名和尺寸。文件名从 url 里提取 */
+    showTitle(workData, url, { width, height }) {
         const date = workData.body.uploadDate
             ? _utils_DateFormat__WEBPACK_IMPORTED_MODULE_11__.DateFormat.format(workData.body.uploadDate, _setting_Settings__WEBPACK_IMPORTED_MODULE_5__.settings.dateFormat)
             : '';
-        const name = view.urls[view.index].split('/').pop();
-        view.title.textContent = `${date} ${name} (${width} × ${height})`.trim();
+        const name = url.split('/').pop();
+        this.view.title.textContent =
+            `${date} ${name} (${width} × ${height})`.trim();
     }
     /** 预加载下一张图片 */
     preload() {
@@ -39643,7 +39680,7 @@ class ImageViewer {
         }
         this.lastWheelTime = ev.timeStamp;
         const view = this.view;
-        if (ev.target === view.stage.image) {
+        if (view.stage.isImage(ev.target)) {
             view.stage.zoomStep(ev.deltaY < 0, { x: ev.clientX, y: ev.clientY });
         }
         else {
@@ -39740,7 +39777,9 @@ __webpack_require__.r(__webpack_exports__);
 /* harmony export */ __webpack_require__.d(__webpack_exports__, {
 /* harmony export */   ImageViewerStage: () => (/* binding */ ImageViewerStage)
 /* harmony export */ });
-/* harmony import */ var _ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ./ImageViewerMath */ "./src/ts/imageViewer/ImageViewerMath.ts");
+/* harmony import */ var _PreviewUgoira__WEBPACK_IMPORTED_MODULE_0__ = __webpack_require__(/*! ../PreviewUgoira */ "./src/ts/PreviewUgoira.ts");
+/* harmony import */ var _ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__ = __webpack_require__(/*! ./ImageViewerMath */ "./src/ts/imageViewer/ImageViewerMath.ts");
+
 
 /** 图片查看器的大图区域：加载图片、布局、缩放、拖动、触摸手势 */
 class ImageViewerStage {
@@ -39751,6 +39790,8 @@ class ImageViewerStage {
     options;
     /** 当前显示的图片元素 */
     image;
+    /** 播放动图的模块。当前图片是静态图片时为 undefined */
+    ugoira;
     /** 是否已经按当前图片的尺寸完成了布局 */
     ready = false;
     /** 是否处于 1:1 模式。切换图片后保持 */
@@ -39792,8 +39833,24 @@ class ImageViewerStage {
         this.options.element.append(image);
         this.waitForSize(image);
     }
-    /** 移除当前图片，并取消未完成的请求 */
+    /** 在当前图片的位置播放动图。开始播放后，动图的画布会代替图片
+     *
+     * 画布使用和图片相同的布局，所以缩放、拖动等操作对它同样有效。需要在拿到图片尺寸之后调用
+     */
+    playUgoira(workId, size, callbacks) {
+        this.ugoira = new _PreviewUgoira__WEBPACK_IMPORTED_MODULE_0__.PreviewUgoira(workId, this.options.element, this.image, size);
+        this.ugoira.onZipURL = callbacks.onZipURL;
+        this.ugoira.onProgress = callbacks.onProgress;
+    }
+    /** 事件目标是否是当前的图片，或代替它显示的动图画布 */
+    isImage(target) {
+        return (target !== null &&
+            (target === this.image || target === this.ugoira?.canvas));
+    }
+    /** 移除当前图片（和动图），并取消未完成的请求 */
     removeImage() {
+        this.ugoira?.destroy();
+        this.ugoira = undefined;
         const image = this.image;
         this.image = undefined;
         this.ready = false;
@@ -39807,7 +39864,7 @@ class ImageViewerStage {
         if (!this.ready) {
             return;
         }
-        const fn = this.originalSize ? _ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.originalTransform : _ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.fitTransform;
+        const fn = this.originalSize ? _ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.originalTransform : _ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.fitTransform;
         this.apply(fn(this.imageSize(), this.viewport(), this.footerHeight()));
     }
     /** 切换 1:1 模式 */
@@ -39822,15 +39879,15 @@ class ImageViewerStage {
             return;
         }
         // 进入 1:1 时以图片当前的中心缩放，保留用户拖动后的位置
-        this.apply((0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.originalTransform)(this.imageSize(), this.viewport(), this.footerHeight(), this.imageCenter()));
+        this.apply((0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.originalTransform)(this.imageSize(), this.viewport(), this.footerHeight(), this.imageCenter()));
     }
     /** 放大或缩小一步。point 是缩放中心，默认为图片中心 */
     zoomStep(zoomIn, point) {
         if (!this.ready) {
             return;
         }
-        const scale = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.stepScale)(this.transform.scale, zoomIn);
-        this.apply((0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.zoomAt)(this.transform, scale, point ?? this.imageCenter()));
+        const scale = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.stepScale)(this.transform.scale, zoomIn);
+        this.apply((0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.zoomAt)(this.transform, scale, point ?? this.imageCenter()));
     }
     /** 图片加载过程中，一旦知道了原始尺寸就按最终布局显示，避免加载完成后画面跳动 */
     waitForSize(image) {
@@ -39876,12 +39933,17 @@ class ImageViewerStage {
     }
     apply(transform) {
         this.transform = transform;
-        const image = this.image;
         const { width, height } = this.imageSize();
-        // 用宽高控制大小、用 translate 控制位置。不使用 scale()，避免大图模糊
-        image.style.width = width * transform.scale + 'px';
-        image.style.height = height * transform.scale + 'px';
-        image.style.transform = `translate(${transform.x}px, ${transform.y}px)`;
+        // 动图的画布此时可能还没有添加到页面上，样式依然会在添加后生效
+        for (const element of [this.image, this.ugoira?.canvas]) {
+            if (!element) {
+                continue;
+            }
+            // 用宽高控制大小、用 translate 控制位置。不使用 scale()，避免大图模糊
+            element.style.width = width * transform.scale + 'px';
+            element.style.height = height * transform.scale + 'px';
+            element.style.transform = `translate(${transform.x}px, ${transform.y}px)`;
+        }
     }
     /** 图片是否完整地显示在视口内 */
     isImageInViewport() {
@@ -39915,7 +39977,7 @@ class ImageViewerStage {
             }
         }, { signal });
         element.addEventListener('dblclick', (ev) => {
-            if (ev.target === this.image) {
+            if (this.isImage(ev.target)) {
                 this.toggleOriginalSize();
             }
         }, { signal });
@@ -39990,8 +40052,8 @@ class ImageViewerStage {
         const newDistance = Math.hypot(c.x - d.x, c.y - d.y);
         const oldCenter = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const newCenter = { x: (c.x + d.x) / 2, y: (c.y + d.y) / 2 };
-        const scale = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.clampScale)((this.transform.scale * newDistance) / oldDistance);
-        const next = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_0__.zoomAt)(this.transform, scale, oldCenter);
+        const scale = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.clampScale)((this.transform.scale * newDistance) / oldDistance);
+        const next = (0,_ImageViewerMath__WEBPACK_IMPORTED_MODULE_1__.zoomAt)(this.transform, scale, oldCenter);
         this.apply({
             scale,
             x: next.x + newCenter.x - oldCenter.x,

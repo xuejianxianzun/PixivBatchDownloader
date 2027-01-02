@@ -3643,6 +3643,7 @@ body.ppd-imageViewer-open {
   height: 80px;
   padding: 0 0 15px 15px;
   font-size: 20px;
+  background: rgba(60, 60, 60, 0.75);
 }
 .ppd-imageViewer button.ppd-imageViewer-close:hover {
   color: #fff;
@@ -3655,7 +3656,8 @@ body.ppd-imageViewer-open {
   bottom: 0;
   left: 0;
 }
-.ppd-imageViewer-stage img {
+.ppd-imageViewer-stage img,
+.ppd-imageViewer-stage canvas {
   position: absolute;
   top: 0;
   left: 0;
@@ -3666,7 +3668,8 @@ body.ppd-imageViewer-open {
   margin: 0;
   cursor: grab;
 }
-.ppd-imageViewer-stage img:active {
+.ppd-imageViewer-stage img:active,
+.ppd-imageViewer-stage canvas:active {
   cursor: grabbing;
 }
 .ppd-imageViewer-stage.loading::after {
@@ -3698,11 +3701,14 @@ body.ppd-imageViewer-open {
   flex-direction: column;
   align-items: center;
 }
+.ppd-imageViewer-title-row {
+  position: relative;
+  max-width: 90%;
+  margin-bottom: 5px;
+}
 .ppd-imageViewer-title {
   box-sizing: content-box;
-  max-width: 90%;
   height: 16px;
-  margin-bottom: 5px;
   padding: 4px 10px;
   overflow: hidden;
   border-radius: 20px;
@@ -3715,6 +3721,27 @@ body.ppd-imageViewer-open {
 }
 .ppd-imageViewer-title:empty {
   visibility: hidden;
+}
+.ppd-imageViewer-progress {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin-left: 5px;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  opacity: 0.8;
+}
+.ppd-imageViewer-progress::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: conic-gradient(#ddd calc(var(--ppd-progress) * 1turn), transparent 0);
 }
 .ppd-imageViewer-toolbar {
   display: flex;
@@ -3754,7 +3781,7 @@ body.ppd-imageViewer-open {
   width: 100px;
   height: 100px;
   margin: 0;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(60, 60, 60, 0.75);
 }
 .ppd-imageViewer .ppd-imageViewer-toolbar button.ppd-imageViewer-prev svg,
 .ppd-imageViewer .ppd-imageViewer-toolbar button.ppd-imageViewer-next svg {

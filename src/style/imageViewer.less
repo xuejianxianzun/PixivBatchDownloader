@@ -1,5 +1,9 @@
 // 图片查看器（src/ts/imageViewer/）
 
+// 屏幕边缘的按钮（关闭、上一张、下一张）的背景色。
+// 用深灰色，使它在黑色遮罩和浅色图片上都能看清
+@ppd-imageViewer-edge-button-bg: rgba(60, 60, 60, 0.75);
+
 body.ppd-imageViewer-open {
   overflow: hidden !important;
 }
@@ -44,6 +48,7 @@ body.ppd-imageViewer-open {
     height: 80px;
     padding: 0 0 15px 15px;
     font-size: 20px;
+    background: @ppd-imageViewer-edge-button-bg;
 
     &:hover {
       color: #fff;
@@ -59,7 +64,9 @@ body.ppd-imageViewer-open {
   bottom: 0;
   left: 0;
 
-  img {
+  // canvas 用于播放动图
+  img,
+  canvas {
     position: absolute;
     top: 0;
     left: 0;
@@ -109,12 +116,17 @@ body.ppd-imageViewer-open {
   align-items: center;
 }
 
+// 图片信息所在的行
+.ppd-imageViewer-title-row {
+  position: relative;
+  max-width: 90%;
+  margin-bottom: 5px;
+}
+
 // 图片名称和分辨率
 .ppd-imageViewer-title {
   box-sizing: content-box;
-  max-width: 90%;
   height: 16px;
-  margin-bottom: 5px;
   padding: 4px 10px;
   overflow: hidden;
   border-radius: 20px;
@@ -127,6 +139,33 @@ body.ppd-imageViewer-open {
 
   &:empty {
     visibility: hidden;
+  }
+}
+
+// 动图的播放进度（饼图），颜色与图片信息一致。绝对定位在右侧，使图片信息保持居中
+.ppd-imageViewer-progress {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin-left: 5px;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  opacity: 0.8;
+
+  &::after {
+    content: '';
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: conic-gradient(
+      #ddd calc(var(--ppd-progress) * 1turn),
+      transparent 0
+    );
   }
 }
 
@@ -177,7 +216,7 @@ body.ppd-imageViewer-open {
     width: 100px;
     height: 100px;
     margin: 0;
-    background: rgba(255, 255, 255, 0.1);
+    background: @ppd-imageViewer-edge-button-bg;
 
     svg {
       width: 20px;

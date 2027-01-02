@@ -139,7 +139,10 @@ class ImageViewer {
       <svg class="icon" aria-hidden="true"><use xlink:href="#close"></use></svg>
     </button>
     <div class="ppd-imageViewer-footer">
-      <div class="ppd-imageViewer-title"></div>
+      <div class="ppd-imageViewer-title-row">
+        <div class="ppd-imageViewer-title"></div>
+        <div class="ppd-imageViewer-progress" hidden></div>
+      </div>
       <div class="ppd-imageViewer-toolbar">
         <button type="button" class="ppd-imageViewer-prev">
           <svg class="icon" aria-hidden="true"><use xlink:href="#arrow-up-2"></use></svg>
@@ -154,6 +157,7 @@ class ImageViewer {
     const find = <T extends HTMLElement>(name: string) =>
       root.querySelector<T>(`.ppd-imageViewer-${name}`)!
     const footer = find('footer')
+    const progress = find('progress')
     const toolbarElement = find('toolbar')
     const thumbnails = root.querySelector<HTMLUListElement>(
       '.ppd-imageViewer-thumbnails ul'
@@ -183,7 +187,20 @@ class ImageViewer {
       footer,
       canSwipe: body.pageCount > 1,
       signal,
-      onSize: ({ width, height }) => this.showTitle(workData, width, height),
+      onSize: (size) => {
+        this.showTitle(workData, this.view!.urls[this.view!.index], size)
+        // 动图：先用静态的第一帧完成布局，再在它的位置播放动画
+        if (body.illustType === 2) {
+          stage.playUgoira(body.id, settings.magnifierSize, {
+            // 标题里的文件名改为实际播放的 zip 文件名
+            onZipURL: (url) => this.showTitle(workData, url, size),
+            onProgress: (value) => {
+              progress.hidden = false
+              progress.style.setProperty('--ppd-progress', value.toString())
+            },
+          })
+        }
+      },
       onLoad: () => this.preload(),
       onClickBlank: () => this.close(),
       onSwipe: (step) => this.show(this.view!.index + step),
@@ -315,13 +332,18 @@ class ImageViewer {
     view.thumbnails.style.transform = `translateX(${offset}px)`
   }
 
-  private showTitle(workData: ArtworkData, width: number, height: number) {
-    const view = this.view!
+  /** 在标题里显示上传日期、文件名和尺寸。文件名从 url 里提取 */
+  private showTitle(
+    workData: ArtworkData,
+    url: string,
+    { width, height }: { width: number; height: number }
+  ) {
     const date = workData.body.uploadDate
       ? DateFormat.format(workData.body.uploadDate, settings.dateFormat)
       : ''
-    const name = view.urls[view.index].split('/').pop()
-    view.title.textContent = `${date} ${name} (${width} × ${height})`.trim()
+    const name = url.split('/').pop()
+    this.view!.title.textContent =
+      `${date} ${name} (${width} × ${height})`.trim()
   }
 
   /** 预加载下一张图片 */
@@ -351,7 +373,7 @@ class ImageViewer {
     this.lastWheelTime = ev.timeStamp
 
     const view = this.view!
-    if (ev.target === view.stage.image) {
+    if (view.stage.isImage(ev.target)) {
       view.stage.zoomStep(ev.deltaY < 0, { x: ev.clientX, y: ev.clientY })
     } else {
       this.show(view.index + (ev.deltaY > 0 ? 1 : -1))

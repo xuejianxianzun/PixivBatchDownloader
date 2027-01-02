@@ -1,3 +1,4 @@
+import { PreviewUgoira } from '../PreviewUgoira'
 import {
   Point,
   Size,
@@ -41,6 +42,9 @@ class ImageViewerStage {
 
   /** 当前显示的图片元素 */
   public image?: HTMLImageElement
+
+  /** 播放动图的模块。当前图片是静态图片时为 undefined */
+  private ugoira?: PreviewUgoira
 
   /** 是否已经按当前图片的尺寸完成了布局 */
   private ready = false
@@ -95,8 +99,38 @@ class ImageViewerStage {
     this.waitForSize(image)
   }
 
-  /** 移除当前图片，并取消未完成的请求 */
+  /** 在当前图片的位置播放动图。开始播放后，动图的画布会代替图片
+   *
+   * 画布使用和图片相同的布局，所以缩放、拖动等操作对它同样有效。需要在拿到图片尺寸之后调用
+   */
+  public playUgoira(
+    workId: string,
+    size: 'original' | 'regular',
+    callbacks: Required<Pick<PreviewUgoira, 'onZipURL' | 'onProgress'>>
+  ) {
+    this.ugoira = new PreviewUgoira(
+      workId,
+      this.options.element,
+      this.image!,
+      size
+    )
+    this.ugoira.onZipURL = callbacks.onZipURL
+    this.ugoira.onProgress = callbacks.onProgress
+  }
+
+  /** 事件目标是否是当前的图片，或代替它显示的动图画布 */
+  public isImage(target: EventTarget | null) {
+    return (
+      target !== null &&
+      (target === this.image || target === this.ugoira?.canvas)
+    )
+  }
+
+  /** 移除当前图片（和动图），并取消未完成的请求 */
   public removeImage() {
+    this.ugoira?.destroy()
+    this.ugoira = undefined
+
     const image = this.image
     this.image = undefined
     this.ready = false
@@ -195,12 +229,17 @@ class ImageViewerStage {
 
   private apply(transform: Transform) {
     this.transform = transform
-    const image = this.image!
     const { width, height } = this.imageSize()
-    // 用宽高控制大小、用 translate 控制位置。不使用 scale()，避免大图模糊
-    image.style.width = width * transform.scale + 'px'
-    image.style.height = height * transform.scale + 'px'
-    image.style.transform = `translate(${transform.x}px, ${transform.y}px)`
+    // 动图的画布此时可能还没有添加到页面上，样式依然会在添加后生效
+    for (const element of [this.image!, this.ugoira?.canvas]) {
+      if (!element) {
+        continue
+      }
+      // 用宽高控制大小、用 translate 控制位置。不使用 scale()，避免大图模糊
+      element.style.width = width * transform.scale + 'px'
+      element.style.height = height * transform.scale + 'px'
+      element.style.transform = `translate(${transform.x}px, ${transform.y}px)`
+    }
   }
 
   /** 图片是否完整地显示在视口内 */
@@ -250,7 +289,7 @@ class ImageViewerStage {
     element.addEventListener(
       'dblclick',
       (ev) => {
-        if (ev.target === this.image) {
+        if (this.isImage(ev.target)) {
           this.toggleOriginalSize()
         }
       },

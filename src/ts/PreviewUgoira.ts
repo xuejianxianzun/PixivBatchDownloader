@@ -30,6 +30,10 @@ class PreviewUgoira {
   private prevSize: 'original' | 'regular' = 'regular'
   /**要使用的动图压缩包的 URL */
   private zipURL!: string
+  /** 确定了要使用的 zip 压缩包 URL 时调用。需要在实例化之后立即赋值 */
+  public onZipURL?: (url: string) => void
+  /** 每显示一帧时调用，progress 是播放进度（0 ~ 1）。需要在实例化之后立即赋值 */
+  public onProgress?: (progress: number) => void
   /**完整的 zip 文件的字节数 */
   private zipLength = 0
   /** 用固定的字节数分割出多个文件片段 */
@@ -59,7 +63,8 @@ class PreviewUgoira {
   private img!: HTMLImageElement
   private wrapWidth = 0
   private wrapHeight = 0
-  private canvas = document.createElement('canvas')
+  /** 播放动画的画布。开始播放时才会添加到 canvasWrap 里 */
+  public readonly canvas = document.createElement('canvas')
   private canvasCon = this.canvas.getContext('2d')
   private canvasIsAppend = false
   private width = 0
@@ -94,12 +99,15 @@ class PreviewUgoira {
       return
     }
 
+    this.totalTime = this.meta.frames.reduce((sum, { delay }) => sum + delay, 0)
+
     // 设置要使用的 URL
     if (this.prevSize === 'regular') {
       this.zipURL = this.meta.src
     } else {
       this.zipURL = this.meta.originalSrc
     }
+    this.onZipURL?.(this.zipURL)
 
     // 获取动图体积
     this.zipLength = await this.getFileLength()
@@ -143,10 +151,11 @@ class PreviewUgoira {
         // 但是当预览作品的尺寸为“普通”时，动图的尺寸可能比 wrap 的尺寸小
         // 因为 wrap 显示的普通尺寸是 1200px，但是动图的普通尺寸是 600px
         // 所以我直接让画布使用 wrap 的尺寸了。如果动图比 wrap 小，就会放大到 wrap 的尺寸
+        // 如果 wrap 没有指定尺寸（例如图片查看器），则为 0，在绘制第一帧时使用动图的原始尺寸
         this.width =
-          this.wrapWidth || Number.parseInt(this.canvasWrap.style.width)
+          this.wrapWidth || Number.parseInt(this.canvasWrap.style.width) || 0
         this.height =
-          this.wrapHeight || Number.parseInt(this.canvasWrap.style.height)
+          this.wrapHeight || Number.parseInt(this.canvasWrap.style.height) || 0
       }
 
       // 检查是否应该开始播放动画
@@ -315,6 +324,10 @@ class PreviewUgoira {
   private playDelay = 0
   private lastPlayTime = 0
   private animationID = 0
+  /** 整个动图的总时长 */
+  private totalTime = 0
+  /** 本轮播放到当前帧为止的时长 */
+  private playedTime = 0
   private play = (timestamp: number) => {
     if (this.destroyed) {
       return
@@ -332,6 +345,10 @@ class PreviewUgoira {
         return (this.animationID = window.requestAnimationFrame(this.play))
       }
 
+      if (this.width === 0) {
+        this.setSize(img.naturalWidth, img.naturalHeight)
+      }
+
       this.canvasCon!.drawImage(img, 0, 0, this.width, this.height)
 
       // 绘制出第一张图片之后，才能显示 canvas 并隐藏之前的 img
@@ -342,6 +359,12 @@ class PreviewUgoira {
       }
 
       this.playDelay = this.jpgFileList[this.playIndex].delay
+
+      // 总时长来自 meta 数据，所以边加载边播放时，得到的也是相对于整个动图的进度
+      this.playedTime =
+        (this.playIndex === 0 ? 0 : this.playedTime) + this.playDelay
+      this.onProgress?.(this.playedTime / this.totalTime)
+
       this.playIndex++
       if (this.playIndex > this.jpgFileList.length - 1) {
         this.playIndex = 0
